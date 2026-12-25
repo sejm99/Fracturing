@@ -1612,6 +1612,173 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 }
                 oss << "],\"overlay\":" << session_layers_to_json(ptrs) << "}";
                 send_response(client, 200, "OK", "application/json", oss.str());
+            } else if (req.method == "POST" && req.path == "/api/edit/sync-layer") {
+                auto qp = [&](const std::string& k) { return get_query_param(req.query, k); };
+                std::string id_s = qp("id");
+                int16_t lnum = qp("layer").empty() ? static_cast<int16_t>(1) : static_cast<int16_t>(std::stoi(qp("layer")));
+                int16_t ldt = qp("dt").empty() ? static_cast<int16_t>(0) : static_cast<int16_t>(std::stoi(qp("dt")));
+                std::string lname = qp("name");
+
+                std::vector<Polygon> polys;
+                std::istringstream bss(req.body);
+                std::string line;
+                while (std::getline(bss, line)) {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (line.empty()) continue;
+                    std::istringstream lss(line);
+                    std::string tok;
+                    std::vector<double> vals;
+                    while (std::getline(lss, tok, ',')) {
+                        if (!tok.empty()) vals.push_back(std::stod(tok));
+                    }
+                    if (vals.size() >= 6) {
+                        Polygon p;
+                        p.layer = lnum;
+                        p.datatype = ldt;
+                        for (size_t i = 0; i + 1 < vals.size(); i += 2) {
+                            p.vertices.push_back({vals[i], vals[i + 1]});
+                        }
+                        polys.push_back(std::move(p));
+                    }
+                }
+
+                SessionLayer* target = nullptr;
+                if (id_s == "new" || id_s.empty()) {
+                    SessionLayer sl;
+                    sl.id = session_layers.size();
+                    sl.name = lname.empty() ? ("EDIT_L" + std::to_string(lnum) + ":" + std::to_string(ldt)) : lname;
+                    sl.source_file = qp("source_file").empty() ? "EDITED_DB" : qp("source_file");
+                    sl.source_format = qp("source_format").empty() ? "gds" : qp("source_format");
+                    sl.layer = lnum;
+                    sl.datatype = ldt;
+                    sl.address_unit_um = 0.001;
+                    sl.shape_kinds.assign(polys.size(), 3);
+                    sl.polygons_um = std::move(polys);
+                    session_layers.push_back(std::move(sl));
+                    target = &session_layers.back();
+                } else {
+                    size_t lid = static_cast<size_t>(std::stoull(id_s));
+                    if (lid >= session_layers.size()) {
+                        throw std::runtime_error("Invalid layer id for sync-layer");
+                    }
+                    auto& L = session_layers[lid];
+                    L.layer = lnum;
+                    L.datatype = ldt;
+                    if (!lname.empty()) L.name = lname;
+                    L.polygons_um = std::move(polys);
+                    L.shape_kinds.assign(L.polygons_um.size(), 3);
+                    target = &L;
+                }
+                std::vector<SessionLayer*> ptrs = {target};
+                send_response(client, 200, "OK", "application/json", session_layers_to_json(ptrs));
+            } else if (req.method == "POST" && req.path == "/api/edit/layer-op") {
+                auto qp = [&](const std::string& k) { return get_query_param(req.query, k); };
+                std::string op = qp("op");
+                if (qp("a").empty()) throw std::runtime_error("Missing layer id 'a'");
+                size_t id_a = static_cast<size_t>(std::stoull(qp("a")));
+                if (id_a >= session_layers.size()) throw std::runtime_error("Invalid layer id 'a'");
+
+                double dx_a = qp("dx_a").empty() ? 0.0 : std::stod(qp("dx_a"));
+                double dy_a = qp("dy_a").empty() ? 0.0 : std::stod(qp("dy_a"));
+                double sc_a = qp("sc_a").empty() ? 1.0 : std::stod(qp("sc_a"));
+                auto xform = [](const std::vector<Polygon>& src, double dx, double dy, double sc) {
+                    std::vector<Polygon> out = src;
+                    if (sc != 1.0 || dx != 0.0 || dy != 0.0) {
+                        for (auto& p : out) {
+                            for (auto& v : p.vertices) { v.x = v.x * sc + dx; v.y = v.y * sc + dy; }
+                        }
+                    }
+                    return out;
+                };
+
+                const int16_t orig_l = session_layers[id_a].layer;
+                const int16_t orig_dt = session_layers[id_a].datatype;
+                const std::string orig_name = session_layers[id_a].name;
+                const std::string orig_file = session_layers[id_a].source_file;
+                int16_t out_l = qp("layer").empty() ? orig_l : static_cast<int16_t>(std::stoi(qp("layer")));
+                int16_t out_dt = qp("dt").empty() ? orig_dt : static_cast<int16_t>(std::stoi(qp("dt")));
+                auto pa = xform(session_layers[id_a].polygons_um, dx_a, dy_a, sc_a);
+
+                std::vector<Polygon> out_polys;
+                std::string new_name = orig_name;
+
+                if (op == "bias") {
+                    double bias_um = qp("val").empty() ? 0.0 : std::stod(qp("val"));
+                    out_polys = BooleanEngine::bias_polygons(pa, bias_um);
+                    for (auto& p : out_polys) { p.layer = out_l; p.datatype = out_dt; }
+                    new_name = orig_name + " [Bias " + qp("val") + "um]";
+                } else if (op == "invert") {
+                    double margin = qp("val").empty() ? 0.0 : std::stod(qp("val"));
+                    double min_x = 1e30, min_y = 1e30, max_x = -1e30, max_y = -1e30;
+                    for (const auto& p : pa) {
+                        for (const auto& v : p.vertices) {
+                            if (v.x < min_x) min_x = v.x;
+                            if (v.x > max_x) max_x = v.x;
+                            if (v.y < min_y) min_y = v.y;
+                            if (v.y > max_y) max_y = v.y;
+                        }
+                    }
+                    if (min_x > max_x) throw std::runtime_error("Cannot invert an empty layer");
+                    Polygon frame;
+                    frame.layer = out_l;
+                    frame.datatype = out_dt;
+                    frame.vertices = {
+                        {min_x - margin, min_y - margin},
+                        {max_x + margin, min_y - margin},
+                        {max_x + margin, max_y + margin},
+                        {min_x - margin, max_y + margin}
+                    };
+                    auto res = BooleanEngine::compute({frame}, pa, BoolOp::AMinusB, out_l, out_dt);
+                    out_polys = std::move(res.polygons);
+                    new_name = orig_name + " [Inverted]";
+                } else if (op == "clip") {
+                    double x0 = std::stod(qp("x0"));
+                    double y0 = std::stod(qp("y0"));
+                    double x1 = std::stod(qp("x1"));
+                    double y1 = std::stod(qp("y1"));
+                    if (x0 > x1) std::swap(x0, x1);
+                    if (y0 > y1) std::swap(y0, y1);
+                    Polygon clip_box;
+                    clip_box.layer = out_l;
+                    clip_box.datatype = out_dt;
+                    clip_box.vertices = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+                    auto res = BooleanEngine::compute(pa, {clip_box}, BoolOp::Intersect, out_l, out_dt);
+                    out_polys = std::move(res.polygons);
+                    new_name = orig_name + " [Clip]";
+                } else if (op == "boolean") {
+                    if (qp("b").empty()) throw std::runtime_error("Missing layer id 'b'");
+                    size_t id_b = static_cast<size_t>(std::stoull(qp("b")));
+                    if (id_b >= session_layers.size()) throw std::runtime_error("Invalid layer id 'b'");
+                    double dx_b = qp("dx_b").empty() ? 0.0 : std::stod(qp("dx_b"));
+                    double dy_b = qp("dy_b").empty() ? 0.0 : std::stod(qp("dy_b"));
+                    double sc_b = qp("sc_b").empty() ? 1.0 : std::stod(qp("sc_b"));
+                    auto pb = xform(session_layers[id_b].polygons_um, dx_b, dy_b, sc_b);
+                    std::string bop_s = qp("bool_op");
+                    BoolOp bop = BoolOp::Union;
+                    if (bop_s == "diff" || bop_s == "a-b") bop = BoolOp::AMinusB;
+                    else if (bop_s == "b-a") bop = BoolOp::BMinusA;
+                    else if (bop_s == "intersect") bop = BoolOp::Intersect;
+                    else if (bop_s == "xor") bop = BoolOp::Xor;
+                    auto res = BooleanEngine::compute(pa, pb, bop, out_l, out_dt);
+                    out_polys = std::move(res.polygons);
+                    new_name = "BOOL_" + bop_s + " (L" + std::to_string(out_l) + ":" + std::to_string(out_dt) + ")";
+                } else {
+                    throw std::runtime_error("Unknown layer op: " + op);
+                }
+
+                SessionLayer sl;
+                sl.id = session_layers.size();
+                sl.name = new_name;
+                sl.source_file = orig_file.empty() ? "EDITED_DB" : orig_file;
+                sl.source_format = "gds";
+                sl.layer = out_l;
+                sl.datatype = out_dt;
+                sl.address_unit_um = 0.001;
+                sl.shape_kinds.assign(out_polys.size(), 3);
+                sl.polygons_um = std::move(out_polys);
+                session_layers.push_back(std::move(sl));
+                std::vector<SessionLayer*> ptrs = {&session_layers.back()};
+                send_response(client, 200, "OK", "application/json", session_layers_to_json(ptrs));
             } else if (req.method == "POST" && req.path == "/api/export-density") {
                 std::string ids_str = get_query_param(req.query, "ids");
                 int grid_n = 16;

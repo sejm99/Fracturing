@@ -28,6 +28,9 @@ public:
                                  BoolOp op,
                                  int16_t out_layer = 999,
                                  int16_t out_datatype = 0);
+
+    /// Apply uniform outward(+) / inward(-) edge bias in micrometers to polygons.
+    static std::vector<Polygon> bias_polygons(const std::vector<Polygon>& src, double bias_um);
 };
 
 } // namespace fracturing

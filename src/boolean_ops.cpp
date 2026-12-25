@@ -250,4 +250,76 @@ BooleanResult BooleanEngine::compute(const std::vector<Polygon>& a,
     return res;
 }
 
+std::vector<Polygon> BooleanEngine::bias_polygons(const std::vector<Polygon>& src, double bias_um) {
+    if (std::abs(bias_um) <= 1e-9) return src;
+    std::vector<Polygon> result;
+    result.reserve(src.size());
+    for (const auto& orig : src) {
+        if (orig.vertices.size() < 3) continue;
+        std::vector<Point2D> clean;
+        clean.reserve(orig.vertices.size());
+        for (const auto& v : orig.vertices) {
+            if (clean.empty() || std::hypot(v.x - clean.back().x, v.y - clean.back().y) > 1e-9) {
+                clean.push_back(v);
+            }
+        }
+        if (clean.size() >= 2 && std::hypot(clean.front().x - clean.back().x, clean.front().y - clean.back().y) < 1e-9) {
+            clean.pop_back();
+        }
+        if (clean.size() < 3) continue;
+
+        double sarea = 0.0;
+        for (size_t i = 0; i < clean.size(); ++i) {
+            const auto& a = clean[i];
+            const auto& b = clean[(i + 1) % clean.size()];
+            sarea += (a.x * b.y - b.x * a.y);
+        }
+        if (sarea < 0.0) std::reverse(clean.begin(), clean.end());
+
+        struct OffEdge { Point2D p; Point2D dir; };
+        std::vector<OffEdge> edges;
+        edges.reserve(clean.size());
+        for (size_t i = 0; i < clean.size(); ++i) {
+            const auto& a = clean[i];
+            const auto& b = clean[(i + 1) % clean.size()];
+            double dx = b.x - a.x, dy = b.y - a.y;
+            double len = std::hypot(dx, dy);
+            if (len < 1e-9) continue;
+            double ux = dx / len, uy = dy / len;
+            edges.push_back({{a.x + uy * bias_um, a.y - ux * bias_um}, {ux, uy}});
+        }
+        if (edges.size() < 3) continue;
+
+        std::vector<Point2D> out;
+        out.reserve(edges.size());
+        const size_t m = edges.size();
+        for (size_t i = 0; i < m; ++i) {
+            const auto& e1 = edges[(i + m - 1) % m];
+            const auto& e2 = edges[i];
+            double denom = e1.dir.x * e2.dir.y - e1.dir.y * e2.dir.x;
+            if (std::abs(denom) < 1e-9) {
+                out.push_back(e2.p);
+            } else {
+                double rx = e2.p.x - e1.p.x, ry = e2.p.y - e1.p.y;
+                double t = (rx * e2.dir.y - ry * e2.dir.x) / denom;
+                out.push_back({e1.p.x + t * e1.dir.x, e1.p.y + t * e1.dir.y});
+            }
+        }
+        double new_sarea = 0.0;
+        for (size_t i = 0; i < out.size(); ++i) {
+            const auto& a = out[i];
+            const auto& b = out[(i + 1) % out.size()];
+            new_sarea += (a.x * b.y - b.x * a.y);
+        }
+        if (new_sarea <= 1e-8) continue;
+
+        Polygon p;
+        p.layer = orig.layer;
+        p.datatype = orig.datatype;
+        p.vertices = std::move(out);
+        result.push_back(std::move(p));
+    }
+    return result;
+}
+
 } // namespace fracturing

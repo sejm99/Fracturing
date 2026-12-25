@@ -664,6 +664,20 @@ void test_boolean_xor_and_gds_export() {
         rb_area += p.area();
     }
     expect_near(rb_area, 100.0, 1e-3, "GDSII roundtrip XOR area must equal 100 um^2");
+
+    // Test BooleanEngine::bias_polygons (+0.5 um on 10x10 -> 11x11 = 121 um^2)
+    auto biased = BooleanEngine::bias_polygons({a}, 0.5);
+    expect_true(biased.size() == 1, "Bias should produce 1 polygon");
+    if (!biased.empty()) {
+        expect_near(biased[0].area(), 121.0, 1e-3, "+0.5 um bias on 10x10 square must yield 121 um^2");
+    }
+
+    // Test Tone Inversion (14x14 frame minus 10x10 square = 196 - 100 = 96 um^2)
+    Polygon frame;
+    frame.layer = 1; frame.datatype = 0;
+    frame.vertices = {{-2, -2}, {12, -2}, {12, 12}, {-2, 12}};
+    auto inv = BooleanEngine::compute({frame}, {a}, BoolOp::AMinusB, 1, 0);
+    expect_near(inv.total_area_um2, 96.0, 1e-3, "Tone inversion of 10x10 in 14x14 frame must yield 96 um^2");
 }
 
 } // namespace

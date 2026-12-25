@@ -20,6 +20,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -29,6 +30,7 @@
   #endif
   #include <winsock2.h>
   #include <ws2tcpip.h>
+  #include <windows.h>
   using SocketHandle = SOCKET;
   constexpr SocketHandle kInvalidSocket = INVALID_SOCKET;
   static void close_socket(SocketHandle s) { closesocket(s); }
@@ -36,6 +38,7 @@
   #include <arpa/inet.h>
   #include <netinet/in.h>
   #include <sys/socket.h>
+  #include <sys/wait.h>
   #include <unistd.h>
   using SocketHandle = int;
   constexpr SocketHandle kInvalidSocket = -1;
@@ -523,17 +526,146 @@ std::vector<SessionLayer*> load_any_file_to_session(std::vector<SessionLayer>& s
     return append_mebes_layers(store, doc, display_name);
 }
 
-void open_url_in_browser(const std::string& url) {
+void send_local_shutdown(uint16_t port) {
+    SocketHandle s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s == kInvalidSocket) return;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(port);
+    if (connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
+        const char* req = "POST /api/shutdown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        send(s, req, static_cast<int>(std::strlen(req)), 0);
+    }
+    close_socket(s);
+}
+
+void launch_dedicated_app_window(const std::string& url, uint16_t port,
+                                 const std::filesystem::path& profile_dir) {
+    std::filesystem::create_directories(profile_dir);
+    std::string profile_str = profile_dir.string();
+
 #ifdef _WIN32
+    std::vector<std::string> candidates = {
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
+    };
+    char local_app[MAX_PATH]{};
+    DWORD len = GetEnvironmentVariableA("LOCALAPPDATA", local_app, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        candidates.push_back(std::string(local_app) + "\\Microsoft\\Edge\\Application\\msedge.exe");
+        candidates.push_back(std::string(local_app) + "\\Google\\Chrome\\Application\\chrome.exe");
+    }
+
+    std::string browser_exe;
+    for (const auto& c : candidates) {
+        if (std::filesystem::exists(c)) {
+            browser_exe = c;
+            break;
+        }
+    }
+
+    if (!browser_exe.empty()) {
+        std::string cmdline = "\"" + browser_exe + "\" "
+                              "--app=\"" + url + "\" "
+                              "--user-data-dir=\"" + profile_str + "\" "
+                              "--window-size=1440,920 "
+                              "--no-first-run --no-default-browser-check";
+        std::vector<char> cmd_buf(cmdline.begin(), cmdline.end());
+        cmd_buf.push_back('\0');
+
+        STARTUPINFOA si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (CreateProcessA(nullptr, cmd_buf.data(), nullptr, nullptr, FALSE, 0,
+                           nullptr, nullptr, &si, &pi)) {
+            CloseHandle(pi.hThread);
+            HANDLE proc = pi.hProcess;
+            std::cout << " Dedicated App Window launched (" << browser_exe << ")\n";
+            std::thread([proc, port]() {
+                ULONGLONG t0 = GetTickCount64();
+                WaitForSingleObject(proc, INFINITE);
+                CloseHandle(proc);
+                // Only auto-shutdown if the dedicated window actually ran (> 2s)
+                if (GetTickCount64() - t0 > 2000) {
+                    send_local_shutdown(port);
+                }
+            }).detach();
+            return;
+        }
+    }
+
+    // Fallback: default system browser
     std::string cmd = "start \"\" \"" + url + "\"";
     std::system(cmd.c_str());
-#elif defined(__APPLE__)
-    std::string cmd = "open \"" + url + "\" >/dev/null 2>&1 &";
-    std::system(cmd.c_str());
+
 #else
+  #ifdef __APPLE__
+    std::vector<std::string> candidates = {
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium"
+    };
+  #else
+    std::vector<std::string> candidates = {
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/microsoft-edge",
+        "/usr/bin/microsoft-edge-stable",
+        "/usr/bin/brave-browser",
+        "/snap/bin/chromium"
+    };
+  #endif
+
+    std::string browser_exe;
+    for (const auto& c : candidates) {
+        if (std::filesystem::exists(c)) {
+            browser_exe = c;
+            break;
+        }
+    }
+
+    if (!browser_exe.empty()) {
+        std::string app_arg = "--app=" + url;
+        std::string data_arg = "--user-data-dir=" + profile_str;
+        pid_t pid = fork();
+        if (pid == 0) {
+            execl(browser_exe.c_str(), browser_exe.c_str(),
+                  app_arg.c_str(),
+                  data_arg.c_str(),
+                  "--window-size=1440,920",
+                  "--no-first-run",
+                  "--no-default-browser-check",
+                  static_cast<char*>(nullptr));
+            _exit(127);
+        } else if (pid > 0) {
+            std::cout << " Dedicated App Window launched (" << browser_exe << ")\n";
+            std::thread([pid, port]() {
+                auto t0 = std::time(nullptr);
+                int status = 0;
+                waitpid(pid, &status, 0);
+                if (std::time(nullptr) - t0 > 2) {
+                    send_local_shutdown(port);
+                }
+            }).detach();
+            return;
+        }
+    }
+
+  #ifdef __APPLE__
+    std::string cmd = "open \"" + url + "\" >/dev/null 2>&1 &";
+    int rc = std::system(cmd.c_str());
+    (void)rc;
+  #else
     std::string cmd = "xdg-open \"" + url + "\" >/dev/null 2>&1 &";
     int rc = std::system(cmd.c_str());
     (void)rc;
+  #endif
 #endif
 }
 
@@ -574,6 +706,8 @@ int GuiServer::run(const GuiServerOptions& opts) {
     }
 
     const auto session_dir = std::filesystem::temp_directory_path() / "gds2mebes_gui_session";
+    const auto profile_dir = std::filesystem::temp_directory_path() /
+                             ("gds2mebes_app_profile_" + std::to_string(bound_port));
     std::filesystem::create_directories(session_dir);
 
     std::vector<std::string> download_files;
@@ -581,12 +715,12 @@ int GuiServer::run(const GuiServerOptions& opts) {
     std::string url = "http://127.0.0.1:" + std::to_string(bound_port);
 
     std::cout << "==============================================\n"
-              << " GDS2MEBES GUI Server running at: " << url << "\n"
-              << " Press Ctrl+C or click '종료' in the browser to stop.\n"
+              << " GDS2MEBES Studio running at: " << url << "\n"
+              << " Dedicated App Window mode enabled.\n"
               << "==============================================\n";
 
     if (opts.open_browser) {
-        open_url_in_browser(url);
+        launch_dedicated_app_window(url, bound_port, profile_dir);
     }
 
     bool running = true;

@@ -23,6 +23,9 @@ add_library(fracturing_lib STATIC
     src/gui_server.cpp
 )
 
+find_package(Threads REQUIRED)
+target_link_libraries(fracturing_lib PUBLIC Threads::Threads)
+
 if(WIN32)
     target_link_libraries(fracturing_lib PUBLIC ws2_32)
 endif()

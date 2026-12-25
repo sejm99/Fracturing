@@ -3,13 +3,16 @@
 namespace fracturing {
 
 // Embedded single-page GUI application (HTML + CSS + JS) for gds2mebes
-// Includes: GDS -> MEBES Batch Studio (with 12.2 naming) + Interactive MEBES & Job Deck Viewer
+// Includes:
+//  1) GDS -> MEBES Batch Studio (12.2 naming + Job Deck auto-generation)
+//  2) Multi-Format Overlay CAD Viewer (GDS / OASIS / MEBES / Job Deck)
+//     with Chip Area & Density Heatmap, Full Measurement Tools, and Save As OASIS (.oas)
 inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GDS2MEBES Studio — Fracturing &amp; MEBES / Job Deck Viewer</title>
+<title>GDS2MEBES Studio — Fracturing &amp; Multi-Format CAD Viewer</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -27,13 +30,13 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   * { box-sizing: border-box; }
   body {
     margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg); color: var(--text); line-height: 1.5;
+    background: var(--bg); color: var(--text); line-height: 1.45;
   }
   header {
-    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
-    padding: 12px 24px; background: #0b1120; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    padding: 10px 22px; background: #0b1120; border-bottom: 1px solid var(--border);
   }
-  header h1 { margin: 0; font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
   .badge {
     font-size: 11px; padding: 3px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.15); color: var(--accent); font-weight: 600;
@@ -41,100 +44,117 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   .nav-tabs { display: flex; gap: 8px; }
   .nav-tab {
     background: transparent; border: 1px solid var(--border); color: var(--muted);
-    padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;
+    padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;
   }
-  .nav-tab.active {
-    background: var(--accent2); border-color: var(--accent2); color: #fff;
-  }
-  main { max-width: 1320px; margin: 20px auto; padding: 0 20px 60px; display: flex; flex-direction: column; gap: 18px; }
+  .nav-tab.active { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  main { max-width: 1440px; margin: 16px auto; padding: 0 18px 50px; display: flex; flex-direction: column; gap: 16px; }
   .card {
     background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-    padding: 18px 22px;
+    padding: 16px 20px;
   }
   .card-title {
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
-    margin: 0 0 14px; font-size: 16px; font-weight: 700;
+    margin: 0 0 12px; font-size: 15px; font-weight: 700;
   }
   .step-num {
     display: inline-flex; align-items: center; justify-content: center;
-    width: 24px; height: 24px; border-radius: 50%; background: var(--accent2);
-    color: #fff; font-size: 13px; margin-right: 8px;
+    width: 22px; height: 22px; border-radius: 50%; background: var(--accent2);
+    color: #fff; font-size: 12px; margin-right: 8px;
   }
   .dropzone {
-    border: 2px dashed var(--border); border-radius: 10px; padding: 22px;
+    border: 2px dashed var(--border); border-radius: 10px; padding: 20px;
     text-align: center; cursor: pointer; transition: all .15s; background: rgba(15,23,42,0.4);
   }
   .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: rgba(56,189,248,0.08); }
-  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
   label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
   input[type="text"], input[type="number"], select, textarea {
     background: #0f172a; color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 7px 10px; font-size: 13px; font-family: inherit;
+    border-radius: 6px; padding: 7px 9px; font-size: 13px; font-family: inherit;
   }
-  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; width: 100%; min-height: 200px; resize: vertical; }
+  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; width: 100%; min-height: 190px; resize: vertical; }
   button {
     background: var(--card2); color: var(--text); border: 1px solid var(--border);
-    border-radius: 7px; padding: 7px 13px; font-size: 13px; font-weight: 600;
+    border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600;
     cursor: pointer; transition: all .12s;
   }
   button:hover { border-color: var(--accent); }
   button.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
   button.primary:hover { background: #0369a1; }
+  button.success { background: #15803d; border-color: #16a34a; color: #fff; }
+  button.success:hover { background: #166534; }
   button.danger { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
-  button.small { padding: 4px 9px; font-size: 12px; }
+  button.small { padding: 4px 8px; font-size: 11px; }
+  button.tool-btn { background: #172033; padding: 5px 10px; font-size: 12px; }
+  button.tool-btn.active { background: var(--accent2); border-color: var(--accent); color: #fff; }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
   .tab { background: transparent; border: 1px solid transparent; color: var(--muted); }
   .tab.active { background: rgba(56,189,248,0.15); border-color: rgba(56,189,248,0.35); color: var(--accent); }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; background: rgba(15,23,42,0.45); }
-  td input[type="text"], td input[type="number"], td select { width: 100%; padding: 5px 7px; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 11.5px; background: rgba(15,23,42,0.45); }
+  td input[type="text"], td input[type="number"], td select { width: 100%; padding: 4px 6px; font-size: 12px; }
   .status-ok { color: var(--ok); font-weight: 700; }
   .status-err { color: var(--err); font-weight: 700; }
   .status-warn { color: var(--warn); font-weight: 600; font-size: 11px; }
   .info-bar {
-    display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; padding: 10px 14px;
+    display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; padding: 9px 13px;
     background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.25);
-    border-radius: 8px; font-size: 13px;
+    border-radius: 8px; font-size: 12.5px;
   }
   .hidden { display: none !important; }
   .muted { color: var(--muted); font-size: 12px; }
 
-  /* Viewer Layout */
-  .viewer-grid { display: grid; grid-template-columns: 1fr 330px; gap: 16px; align-items: stretch; }
-  @media (max-width: 960px) { .viewer-grid { grid-template-columns: 1fr; } }
+  /* CAD Viewer Layout */
+  .viewer-grid { display: grid; grid-template-columns: 1fr 355px; gap: 14px; align-items: stretch; }
+  @media (max-width: 1024px) { .viewer-grid { grid-template-columns: 1fr; } }
   .canvas-box {
     display: flex; flex-direction: column; background: #070b14;
     border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
   }
   .viewer-toolbar {
-    display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
-    padding: 8px 12px; background: #111827; border-bottom: 1px solid var(--border); font-size: 12px;
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between;
+    padding: 7px 10px; background: #111827; border-bottom: 1px solid var(--border); font-size: 12px;
   }
-  .viewer-toolbar label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: #cbd5e1; }
-  #viewerCanvas { width: 100%; height: 560px; display: block; cursor: grab; background: #050811; }
-  #viewerCanvas:active { cursor: grabbing; }
+  .viewer-toolbar label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: #cbd5e1; font-size: 11.5px; }
+  #viewerCanvas { width: 100%; height: 600px; display: block; background: #050811; }
   .viewer-statusbar {
-    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
     padding: 6px 12px; background: #111827; border-top: 1px solid var(--border);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; color: var(--muted);
   }
   .sidebar {
     background: #131c2e; border: 1px solid var(--border); border-radius: 10px;
-    padding: 14px; display: flex; flex-direction: column; gap: 12px; max-height: 645px; overflow-y: auto;
+    padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 700px; overflow-y: auto;
   }
-  .kv { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; border-bottom: 1px solid rgba(51,65,85,0.45); }
+  .panel-sec {
+    background: rgba(15,23,42,0.55); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+  }
+  .panel-sec h3 { margin: 0 0 8px; font-size: 12.5px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+  .kv { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; border-bottom: 1px solid rgba(51,65,85,0.4); }
   .kv span:first-child { color: var(--muted); }
-  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
   .layer-item {
-    display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px;
-    border: 1px solid var(--border); border-radius: 7px; background: rgba(15,23,42,0.5); font-size: 12px;
+    display: flex; flex-direction: column; gap: 5px; padding: 7px 8px;
+    border: 1px solid var(--border); border-radius: 7px; background: rgba(15,23,42,0.7); font-size: 11.5px;
+  }
+  .meas-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    padding: 5px 7px; border-radius: 6px; background: rgba(250,204,21,0.08);
+    border: 1px solid rgba(250,204,21,0.25); font-size: 11.5px; font-family: monospace;
+  }
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: flex;
+    align-items: center; justify-content: center; z-index: 100; padding: 20px;
+  }
+  .modal {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    max-width: 520px; width: 100%; padding: 20px 24px;
   }
   pre {
-    background: #0b1120; padding: 10px; border-radius: 8px; overflow: auto;
-    font-size: 11px; border: 1px solid var(--border); max-height: 220px; margin: 0;
+    background: #0b1120; padding: 8px; border-radius: 6px; overflow: auto;
+    font-size: 11px; border: 1px solid var(--border); max-height: 160px; margin: 0;
   }
 </style>
 </head>
@@ -142,11 +162,11 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
 <header>
   <h1>
     <span>GDS2MEBES Studio</span>
-    <span class="badge">12.2 Naming · Batch · MEBES &amp; Job Deck Viewer</span>
+    <span class="badge">GDS · OASIS · MEBES · Job Deck · CAD Viewer</span>
   </h1>
   <div class="nav-tabs">
     <button id="navConvert" class="nav-tab active" onclick="switchMainView('convert')">GDS → MEBES 변환</button>
-    <button id="navViewer" class="nav-tab" onclick="switchMainView('viewer')">MEBES / Job Deck 뷰어</button>
+    <button id="navViewer" class="nav-tab" onclick="switchMainView('viewer')">멀티 포맷 CAD 뷰어</button>
   </div>
   <div class="row">
     <button class="danger small" onclick="shutdownServer()">종료</button>
@@ -155,26 +175,25 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
 
 <main>
   <!-- ==================== VIEW 1: CONVERTER ==================== -->
-  <div id="viewConvert" style="display:flex;flex-direction:column;gap:18px;">
-    <!-- STEP 1 -->
+  <div id="viewConvert" style="display:flex;flex-direction:column;gap:16px;">
     <section class="card">
       <div class="card-title">
         <span><span class="step-num">1</span>GDSII 파일 불러오기</span>
         <span class="muted">파일을 올리면 셀과 레이어 목록이 자동으로 스캔됩니다</span>
       </div>
       <div id="gdsDrop" class="dropzone" onclick="document.getElementById('gdsFileInput').click()">
-        <div style="font-size:15px;font-weight:600;">GDS 파일(.gds, .gds2)을 여기로 드래그하거나 클릭해서 선택하세요</div>
+        <div style="font-size:14.5px;font-weight:600;">GDS 파일(.gds, .gds2)을 여기로 드래그하거나 클릭해서 선택하세요</div>
         <div class="muted" style="margin-top:4px;">또는 아래에 로컬 PC 경로를 직접 입력할 수도 있습니다</div>
         <input id="gdsFileInput" type="file" accept=".gds,.gds2,.gdsii" class="hidden" />
       </div>
-      <div class="row" style="margin-top:12px;">
-        <input id="localGdsPath" type="text" placeholder="로컬 GDS 파일 경로 직접 입력 (예: C:\data\chip.gds)" style="flex:1;min-width:260px;" />
+      <div class="row" style="margin-top:10px;">
+        <input id="localGdsPath" type="text" placeholder="로컬 GDS 파일 경로 (예: C:\data\chip.gds)" style="flex:1;min-width:250px;" />
         <button onclick="scanLocalPath()">경로 스캔</button>
+        <button onclick="sendCurrentGdsToViewer()">원본 GDS 뷰어로 보내기</button>
       </div>
       <div id="gdsInfo" class="info-bar hidden"></div>
     </section>
 
-    <!-- STEP 2 -->
     <section class="card">
       <div class="card-title">
         <span><span class="step-num">2</span>레이어별 MEBES 출력 설정 (12.2 파일명 &amp; Batch)</span>
@@ -186,7 +205,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
         </div>
       </div>
 
-      <div class="grid-4" style="margin-bottom:14px;">
+      <div class="grid-4" style="margin-bottom:12px;">
         <label class="field">Top Cell
           <select id="topCell"><option value="">(자동 감지)</option></select>
         </label>
@@ -214,32 +233,32 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
       </div>
 
       <div class="tabs">
-        <button id="tabTableBtn" class="tab active" onclick="switchBatchTab('table')">표 편집기 (초보자 추천)</button>
+        <button id="tabTableBtn" class="tab active" onclick="switchBatchTab('table')">표 편집기</button>
         <button id="tabTextBtn" class="tab" onclick="switchBatchTab('text')">Batch 텍스트 (batch.txt)</button>
       </div>
 
       <div id="tabTable">
-        <div class="row" style="margin-bottom:10px;justify-content:space-between;">
+        <div class="row" style="margin-bottom:8px;justify-content:space-between;">
           <div class="row">
-            <button class="small" onclick="addJobRow()">+ 레이어 작업 추가</button>
+            <button class="small" onclick="addJobRow()">+ 레이어 추가</button>
             <button class="small" onclick="toggleAllRows(true)">전체 선택</button>
             <button class="small" onclick="toggleAllRows(false)">전체 해제</button>
           </div>
-          <span class="muted">MEBES 표준 파일명 규칙: <b>이름 최대 12자 + 확장자 2자</b> (예: <code>METAL1_L01.00</code>)</span>
+          <span class="muted">MEBES 표준 12.2 규칙: <b>이름 최대 12자 + 확장자 2자</b> (예: <code>MASK_M1_L01.01</code>)</span>
         </div>
         <div style="overflow-x:auto;">
           <table>
             <thead>
               <tr>
                 <th style="width:36px;">선택</th>
-                <th style="width:120px;">레이어 (L:DT)</th>
+                <th style="width:110px;">레이어</th>
                 <th>MEBES 출력 파일명 (12.2)</th>
-                <th style="width:88px;">규칙</th>
-                <th style="width:135px;">패턴 이름</th>
-                <th style="width:85px;">Mode</th>
-                <th style="width:90px;">AU (µm)</th>
-                <th style="width:85px;">Stripe</th>
-                <th style="width:55px;">삭제</th>
+                <th style="width:82px;">규칙</th>
+                <th style="width:130px;">패턴 이름</th>
+                <th style="width:80px;">Mode</th>
+                <th style="width:85px;">AU (µm)</th>
+                <th style="width:80px;">Stripe</th>
+                <th style="width:52px;">삭제</th>
               </tr>
             </thead>
             <tbody id="jobsBody"></tbody>
@@ -248,9 +267,6 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
       </div>
 
       <div id="tabText" class="hidden">
-        <div class="muted" style="margin-bottom:8px;">
-          형식: <code>레이어[:DT], 출력파일명(12.2) [, 패턴이름] [, Mode] [, AU] [, Stripe]</code>
-        </div>
         <textarea id="batchTextarea" spellcheck="false"></textarea>
         <div class="row" style="margin-top:8px;">
           <button onclick="applyTextToTable()">텍스트 → 표에 반영</button>
@@ -259,27 +275,26 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- STEP 3 -->
     <section class="card">
       <div class="card-title">
         <span><span class="step-num">3</span>일괄 Fracturing 실행 및 결과</span>
         <div class="row">
-          <button id="openJobDeckBtn" class="hidden" onclick="openGeneratedJobDeck()">생성된 Job Deck(.jb) 뷰어로 보기</button>
+          <button id="openJobDeckBtn" class="hidden" onclick="openGeneratedJobDeckOverlay()">Job Deck(.jb) 오버랩 보기</button>
           <button id="dlJobDeckBtn" class="small hidden" onclick="downloadGeneratedJobDeck()">mask_job.jb 저장</button>
           <button id="runBtn" class="primary" onclick="runBatch()">일괄 Fracturing 실행</button>
         </div>
       </div>
       <div id="runStatus" class="muted">GDS 파일을 불러온 뒤 실행 버튼을 눌러주세요.</div>
-      <div id="resultsWrap" class="hidden" style="margin-top:12px;overflow-x:auto;">
+      <div id="resultsWrap" class="hidden" style="margin-top:10px;overflow-x:auto;">
         <table>
           <thead>
             <tr>
               <th>상태</th>
               <th>레이어</th>
               <th>출력 파일</th>
-              <th>Figures (Rect/Para/Trap)</th>
+              <th>Figures (R/P/T)</th>
               <th>Stripes</th>
-              <th>파일 크기</th>
+              <th>크기</th>
               <th>작업</th>
             </tr>
           </thead>
@@ -289,67 +304,102 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
     </section>
   </div>
 
-  <!-- ==================== VIEW 2: MEBES & JOB DECK VIEWER ==================== -->
-  <div id="viewViewer" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
-    <section class="card" style="padding:14px 18px;">
+  <!-- ==================== VIEW 2: MULTI-FORMAT CAD VIEWER ==================== -->
+  <div id="viewViewer" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+    <!-- Top File Loader & Save As OASIS Bar -->
+    <section class="card" style="padding:12px 16px;">
       <div class="row" style="justify-content:space-between;">
         <div class="row">
-          <button class="primary" onclick="document.getElementById('viewerMebesInput').click()">MEBES 파일 열기 (.00 / .01)</button>
-          <input id="viewerMebesInput" type="file" class="hidden" />
-          <button onclick="document.getElementById('viewerJobInput').click()">Job Deck 열기 (.jb / .job)</button>
-          <input id="viewerJobInput" type="file" accept=".jb,.job,.txt,.jdb" class="hidden" />
+          <button class="primary" onclick="document.getElementById('overlayFileInput').click()">+ 파일 오버랩 추가 (GDS / OAS / MEBES / JB)</button>
+          <input id="overlayFileInput" type="file" multiple class="hidden" />
+          <button class="success" onclick="openExportOasModal()">다른 이름으로 저장 (.oas)</button>
+          <button class="danger small" onclick="clearAllOverlayLayers()">레이어 전체 비우기</button>
         </div>
-        <div class="row" style="flex:1;min-width:280px;max-width:560px;">
-          <input id="viewerLocalPath" type="text" placeholder="로컬 MEBES 또는 Job Deck (.jb) 경로 입력" style="flex:1;" />
-          <button class="small" onclick="openViewerLocalPath('mebes')">MEBES 열기</button>
-          <button class="small" onclick="openViewerLocalPath('job')">Job Deck 열기</button>
+        <div class="row" style="flex:1;min-width:260px;max-width:520px;">
+          <input id="overlayLocalPath" type="text" placeholder="로컬 파일 경로 (.gds, .oas, .00, .jb)" style="flex:1;" />
+          <button class="small" onclick="addOverlayByPath()">경로 추가</button>
         </div>
-      </div>
-      <div class="muted" style="margin-top:6px;">
-        팁: Job Deck(.jb) 파일이 참조하는 MEBES 패턴 파일들을 자동으로 불러오려면 <b>로컬 경로로 열기</b>를 사용하거나, 변환 직후 <b>"생성된 Job Deck 뷰어로 보기"</b>를 클릭하세요.
       </div>
     </section>
 
     <div class="viewer-grid">
-      <div class="canvas-box">
+      <!-- Left: Canvas + Measurement Toolbars -->
+      <div class="canvas-box" id="viewerDropArea">
+        <!-- Row 1: Measurement & Zoom Tool Selector -->
         <div class="viewer-toolbar">
-          <div class="row" style="gap:6px;">
-            <button class="small" onclick="zoomBy(1.3)">+ 확대</button>
-            <button class="small" onclick="zoomBy(1/1.3)">- 축소</button>
-            <button class="small" onclick="fitView()">전체 맞춤 (Fit)</button>
+          <div class="row" style="gap:5px;">
+            <button id="tool_pan" class="tool-btn active" onclick="setTool('pan')" title="드래그 이동, 휠 확대/축소">🖐 이동</button>
+            <button id="tool_boxzoom" class="tool-btn" onclick="setTool('boxzoom')" title="드래그 영역 정밀 확대">🔍 박스줌</button>
+            <button id="tool_ruler" class="tool-btn" onclick="setTool('ruler')" title="두 점 자유 거리 측정">📏 줄자</button>
+            <button id="tool_ruler45" class="tool-btn" onclick="setTool('ruler45')" title="0°/45°/90°/135° 방향 스냅 측정">📐 45°측정</button>
+            <button id="tool_corner" class="tool-btn" onclick="setTool('corner')" title="도형 꼭짓점 자동 스냅 코너-투-코너">🎯 코너↔코너</button>
+            <button id="tool_edge" class="tool-btn" onclick="setTool('edge')" title="도형 변 자동 스냅 엣지-투-엣지 수직거리">↔ 엣지↔엣지</button>
+            <button id="tool_angle" class="tool-btn" onclick="setTool('angle')" title="3점 클릭 각도 측정">∠ 각도</button>
           </div>
-          <div class="row" style="gap:12px;">
-            <label><input id="optColorByType" type="checkbox" checked onchange="renderCanvas()" /> 타입별 색상 (Rect/Para/Trap)</label>
-            <label><input id="optOutline" type="checkbox" checked onchange="renderCanvas()" /> 분할 외곽선</label>
-            <label><input id="optStripes" type="checkbox" checked onchange="renderCanvas()" /> Stripe 경계</label>
-            <label><input id="optPlate" type="checkbox" checked onchange="renderCanvas()" /> 플레이트/축</label>
+          <div class="row" style="gap:5px;">
+            <button class="small" onclick="zoomBy(1.3)">+</button>
+            <button class="small" onclick="zoomBy(1/1.3)">-</button>
+            <button class="small" onclick="fitView()">전체 맞춤</button>
+            <button class="small" onclick="clearMeasurements()">측정 지우기</button>
           </div>
         </div>
+        <!-- Row 2: Display Overlays -->
+        <div class="viewer-toolbar" style="background:#0d1424;padding:5px 10px;">
+          <div class="row" style="gap:12px;">
+            <label><input id="optOutline" type="checkbox" checked onchange="renderCanvas()" /> 도형 외곽선</label>
+            <label><input id="optFill" type="checkbox" checked onchange="renderCanvas()" /> 채우기</label>
+            <label><input id="optMebesTypeColor" type="checkbox" onchange="renderCanvas()" /> MEBES 타입색(R/P/T)</label>
+            <label><input id="optStripes" type="checkbox" checked onchange="renderCanvas()" /> Stripe 경계</label>
+            <label><input id="optDensityMap" type="checkbox" onchange="toggleDensityMap()" /> 덴시티 히트맵(16×16)</label>
+            <label><input id="optAxis" type="checkbox" checked onchange="renderCanvas()" /> 원점/플레이트</label>
+          </div>
+          <span id="toolHint" class="muted">드래그: 이동 · 휠: 줌 · 파일 드롭: 오버랩 추가</span>
+        </div>
+
         <canvas id="viewerCanvas"></canvas>
+
         <div class="viewer-statusbar">
-          <span id="statusFile">열린 파일 없음</span>
+          <span id="statusLayers">레이어: 0개</span>
           <span id="statusCursor">X: 0.000 µm, Y: 0.000 µm</span>
-          <span id="statusZoom">Zoom: 1.0x</span>
+          <span id="statusZoom">Scale: 1.00 px/µm</span>
         </div>
       </div>
 
+      <!-- Right Sidebar: Chip Area/Density + Overlay Layers + Measurements -->
       <aside class="sidebar">
-        <div style="font-weight:700;font-size:14px;" id="sidebarTitle">패턴 / Job Deck 정보</div>
-        <div id="sidebarInfo" class="muted">MEBES 파일이나 Job Deck(.jb)을 열어주세요.</div>
-        <div id="legendBox" class="hidden">
-          <div style="font-size:12px;font-weight:600;margin-bottom:4px;">프리미티브 범례</div>
-          <div class="row" style="gap:10px;font-size:12px;">
-            <span><span class="swatch" style="background:#38bdf8;"></span>Rectangle</span>
-            <span><span class="swatch" style="background:#4ade80;"></span>Parallelogram</span>
-            <span><span class="swatch" style="background:#fb923c;"></span>Trapezoid</span>
+        <!-- Chip Area & Pattern Density -->
+        <div class="panel-sec">
+          <h3>
+            <span>칩 면적 &amp; 패턴 덴시티</span>
+            <button class="small" onclick="recalcDensity()">재계산</button>
+          </h3>
+          <div id="densityStats" class="muted">열린 레이어가 없습니다.</div>
+        </div>
+
+        <!-- Overlay Layer Stack -->
+        <div class="panel-sec">
+          <h3>
+            <span>오버랩 레이어 목록 (<span id="layerCountBadge">0</span>)</span>
+          </h3>
+          <div id="overlayLayerList" style="display:flex;flex-direction:column;gap:6px;">
+            <div class="muted">GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.</div>
           </div>
         </div>
-        <div id="jobLayersBox" class="hidden" style="display:flex;flex-direction:column;gap:6px;">
-          <div style="font-size:12px;font-weight:700;">Job Deck 배치 목록 (클릭하여 ON/OFF)</div>
-          <div id="jobLayersList" style="display:flex;flex-direction:column;gap:6px;"></div>
+
+        <!-- Measurements List -->
+        <div class="panel-sec">
+          <h3>
+            <span>측정 결과 (<span id="measCountBadge">0</span>)</span>
+            <button class="small" onclick="clearMeasurements()">초기화</button>
+          </h3>
+          <div id="measurementsList" style="display:flex;flex-direction:column;gap:5px;">
+            <div class="muted">상단 측정 도구를 선택해 캔버스를 클릭하세요.</div>
+          </div>
         </div>
-        <div id="jobRawBox" class="hidden">
-          <div style="font-size:12px;font-weight:700;margin-bottom:4px;">Job Deck 소스 (.jb)</div>
+
+        <!-- Job Deck Raw Source (if present) -->
+        <div id="jobRawPanel" class="panel-sec hidden">
+          <h3><span>Job Deck 원문 (.jb)</span></h3>
           <pre id="jobRawPre"></pre>
         </div>
       </aside>
@@ -357,12 +407,48 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   </div>
 </main>
 
+<!-- Save As OASIS (.oas) Modal -->
+<div id="oasModal" class="modal-bg hidden" onclick="if(event.target===this) closeOasModal()">
+  <div class="modal">
+    <div class="card-title">
+      <span>다른 이름으로 저장 — OASIS (.oas)</span>
+      <button class="small" onclick="closeOasModal()">닫기</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <label class="field">저장 대상 레이어
+        <select id="oasScope">
+          <option value="visible" selected>현재 체크된(표시 중인) 레이어만</option>
+          <option value="all">뷰어에 열린 전체 레이어</option>
+        </select>
+      </label>
+      <label class="field">OASIS 파일명 (다운로드용)
+        <input id="oasFileName" type="text" value="merged_layout.oas" />
+      </label>
+      <label class="field">Top Cell 이름
+        <input id="oasCellName" type="text" value="TOP" />
+      </label>
+      <label class="field">로컬 PC 경로에 직접 저장 (선택 — 비워두면 브라우저 다운로드)
+        <input id="oasSavePath" type="text" placeholder="예: ./mebes_out/merged_layout.oas" />
+      </label>
+      <div class="row" style="justify-content:flex-end;margin-top:6px;">
+        <button onclick="closeOasModal()">취소</button>
+        <button class="success" onclick="executeExportOas()">OASIS (.oas) 저장</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
-// ==================== COMMON & CONVERTER STATE ====================
+// ==================== COMMON & CONVERTER ====================
 let currentGdsPath = "";
 let jobs = [];
 let lastJobDeckPath = "";
 let lastJobDeckText = "";
+
+const LAYER_COLORS = [
+  "#38bdf8", "#4ade80", "#fb923c", "#f472b6", "#a78bfa",
+  "#facc15", "#2dd4bf", "#f87171", "#60a5fa", "#c084fc"
+];
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -372,8 +458,7 @@ function isValidMebes12_2(name) {
   const base = String(name || "").split(/[\\/]/).pop();
   const dot = base.lastIndexOf(".");
   if (dot <= 0) return false;
-  const stem = base.slice(0, dot);
-  const ext = base.slice(dot + 1);
+  const stem = base.slice(0, dot), ext = base.slice(dot + 1);
   return stem.length >= 1 && stem.length <= 12 && ext.length === 2 &&
          /^[A-Za-z0-9_-]+$/.test(stem) && /^[A-Za-z0-9]+$/.test(ext);
 }
@@ -394,41 +479,34 @@ function switchMainView(v) {
   document.getElementById("viewViewer").classList.toggle("hidden", isConv);
   document.getElementById("navConvert").classList.toggle("active", isConv);
   document.getElementById("navViewer").classList.toggle("active", !isConv);
-  if (!isConv) {
-    resizeCanvas();
-    renderCanvas();
-  }
+  if (!isConv) { resizeCanvas(); renderCanvas(); }
 }
 
 function renderJobs() {
   const tb = document.getElementById("jobsBody");
   if (!jobs.length) {
-    tb.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center;padding:18px;">작업이 없습니다. GDS 파일을 불러오거나 "+ 레이어 작업 추가"를 클릭하세요.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center;padding:16px;">GDS 파일을 불러오거나 "+ 레이어 추가"를 클릭하세요.</td></tr>';
     return;
   }
   tb.innerHTML = jobs.map((j, idx) => {
     const ok = isValidMebes12_2(j.output_filename);
-    const badge = ok
-      ? '<span class="status-ok" style="font-size:11px;">✓ 12.2</span>'
-      : '<span class="status-warn" title="이름 최대 12자 + 2자 확장자 권장">⚠ 비표준</span>';
-    return `
-      <tr>
-        <td><input type="checkbox" ${j.enabled !== false ? 'checked' : ''} onchange="jobs[${idx}].enabled=this.checked" /></td>
-        <td><input type="text" value="${esc(j.layer_spec)}" onchange="jobs[${idx}].layer_spec=this.value" placeholder="1:0" /></td>
-        <td><input type="text" value="${esc(j.output_filename)}" onchange="jobs[${idx}].output_filename=this.value; renderJobs();" placeholder="MASK_L01.00" /></td>
-        <td>${badge}</td>
-        <td><input type="text" value="${esc(j.pattern_name)}" onchange="jobs[${idx}].pattern_name=this.value" placeholder="MASK_L01" /></td>
-        <td>
-          <select onchange="jobs[${idx}].mode=this.value">
-            <option value="" ${!j.mode ? 'selected' : ''}>기본</option>
-            <option value="5" ${j.mode==='5' ? 'selected' : ''}>Mode 5</option>
-            <option value="4" ${j.mode==='4' ? 'selected' : ''}>Mode 4</option>
-          </select>
-        </td>
-        <td><input type="text" value="${esc(j.au)}" onchange="jobs[${idx}].au=this.value" placeholder="기본" /></td>
-        <td><input type="text" value="${esc(j.stripe)}" onchange="jobs[${idx}].stripe=this.value" placeholder="기본" /></td>
-        <td><button class="danger small" onclick="removeJob(${idx})">삭제</button></td>
-      </tr>`;
+    const badge = ok ? '<span class="status-ok" style="font-size:11px;">✓ 12.2</span>'
+                     : '<span class="status-warn">⚠ 비표준</span>';
+    return `<tr>
+      <td><input type="checkbox" ${j.enabled !== false ? 'checked' : ''} onchange="jobs[${idx}].enabled=this.checked" /></td>
+      <td><input type="text" value="${esc(j.layer_spec)}" onchange="jobs[${idx}].layer_spec=this.value" /></td>
+      <td><input type="text" value="${esc(j.output_filename)}" onchange="jobs[${idx}].output_filename=this.value; renderJobs();" /></td>
+      <td>${badge}</td>
+      <td><input type="text" value="${esc(j.pattern_name)}" onchange="jobs[${idx}].pattern_name=this.value" /></td>
+      <td><select onchange="jobs[${idx}].mode=this.value">
+        <option value="" ${!j.mode ? 'selected' : ''}>기본</option>
+        <option value="5" ${j.mode==='5' ? 'selected' : ''}>Mode 5</option>
+        <option value="4" ${j.mode==='4' ? 'selected' : ''}>Mode 4</option>
+      </select></td>
+      <td><input type="text" value="${esc(j.au)}" onchange="jobs[${idx}].au=this.value" placeholder="기본" /></td>
+      <td><input type="text" value="${esc(j.stripe)}" onchange="jobs[${idx}].stripe=this.value" placeholder="기본" /></td>
+      <td><button class="danger small" onclick="removeJob(${idx})">삭제</button></td>
+    </tr>`;
   }).join("");
 }
 
@@ -437,25 +515,19 @@ function autoFormatAllNames() {
     j.output_filename = formatMebes12_2(j.output_filename || `LAYER_${idx+1}`, idx);
     j.pattern_name = j.output_filename.slice(0, j.output_filename.lastIndexOf("."));
   });
-  renderJobs();
-  syncTableToText();
+  renderJobs(); syncTableToText();
 }
-
 function addJobRow() {
-  const idx = jobs.length;
-  const fname = formatMebes12_2(`MASK_L${idx + 1}`, idx);
+  const idx = jobs.length, fname = formatMebes12_2(`MASK_L${idx+1}`, idx);
   jobs.push({ enabled: true, layer_spec: "1:0", output_filename: fname, pattern_name: fname.split(".")[0], mode: "", au: "", stripe: "" });
   renderJobs();
 }
-
 function removeJob(idx) { jobs.splice(idx, 1); renderJobs(); }
 function toggleAllRows(v) { jobs.forEach(j => j.enabled = v); renderJobs(); }
 
 function buildBatchTextFromUI() {
   const lines = [
     "# GDSII to MEBES Batch Configuration (12.2 Naming)",
-    "# Format: layer[:datatype][+layer2:dt2], output_filename [, pattern_name] [, mode] [, au] [, stripe]",
-    "",
     `input = ${currentGdsPath}`,
     `output_dir = ${document.getElementById("outputDir").value.trim() || "./mebes_out"}`,
   ];
@@ -469,8 +541,7 @@ function buildBatchTextFromUI() {
   for (const j of jobs) {
     if (j.enabled === false) continue;
     let row = `${j.layer_spec}, ${j.output_filename}`;
-    const hasTail = j.pattern_name || j.mode || j.au || j.stripe;
-    if (hasTail) row += `, ${j.pattern_name || ""}`;
+    if (j.pattern_name || j.mode || j.au || j.stripe) row += `, ${j.pattern_name || ""}`;
     if (j.mode || j.au || j.stripe) row += `, ${j.mode || ""}`;
     if (j.au || j.stripe) row += `, ${j.au || ""}`;
     if (j.stripe) row += `, ${j.stripe}`;
@@ -478,18 +549,13 @@ function buildBatchTextFromUI() {
   }
   return lines.join("\n") + "\n";
 }
-
 function syncTableToText() { document.getElementById("batchTextarea").value = buildBatchTextFromUI(); }
 
 async function applyTextToTable() {
-  const text = document.getElementById("batchTextarea").value;
-  const resp = await fetch("/api/parse-batch", { method: "POST", body: text });
+  const resp = await fetch("/api/parse-batch", { method: "POST", body: document.getElementById("batchTextarea").value });
   const data = await resp.json();
   if (!resp.ok) { alert("파싱 오류: " + data.error); return; }
-  if (data.input_gds_path) {
-    currentGdsPath = data.input_gds_path;
-    document.getElementById("localGdsPath").value = currentGdsPath;
-  }
+  if (data.input_gds_path) { currentGdsPath = data.input_gds_path; document.getElementById("localGdsPath").value = currentGdsPath; }
   if (data.output_dir) document.getElementById("outputDir").value = data.output_dir;
   document.getElementById("defaultMode").value = String(data.default_mode || 5);
   document.getElementById("defaultAu").value = String(data.default_au || 0.001);
@@ -500,8 +566,7 @@ async function applyTextToTable() {
     pattern_name: j.pattern_name || "", mode: j.mode ? String(j.mode) : "",
     au: j.au ? String(j.au) : "", stripe: j.stripe ? String(j.stripe) : ""
   }));
-  renderJobs();
-  switchBatchTab("table");
+  renderJobs(); switchBatchTab("table");
 }
 
 function switchBatchTab(name) {
@@ -522,59 +587,57 @@ function applyScanResult(data) {
   sel.innerHTML = '<option value="">(자동 감지)</option>';
   const seen = new Set();
   for (const c of [...(data.top_cells || []), ...(data.all_cells || [])]) {
-    if (seen.has(c)) continue;
-    seen.add(c);
+    if (seen.has(c)) continue; seen.add(c);
     const opt = document.createElement("option");
-    opt.value = c;
-    opt.textContent = (data.top_cells || []).includes(c) ? `${c} (Top)` : c;
+    opt.value = c; opt.textContent = (data.top_cells || []).includes(c) ? `${c} (Top)` : c;
     sel.appendChild(opt);
   }
   if (data.top_cells && data.top_cells.length > 0) sel.value = data.top_cells[0];
 
   const info = document.getElementById("gdsInfo");
   info.classList.remove("hidden");
-  info.innerHTML = `
-    <div><b>라이브러리:</b> ${esc(data.library_name || "(없음)")}</div>
+  info.innerHTML = `<div><b>라이브러리:</b> ${esc(data.library_name || "(없음)")}</div>
     <div><b>DBU:</b> ${data.dbu_um} µm</div>
-    <div><b>셀 개수:</b> ${(data.all_cells || []).length}</div>
-    <div><b>발견된 레이어:</b> ${(data.layers || []).length}개</div>`;
+    <div><b>셀:</b> ${(data.all_cells || []).length}개</div>
+    <div><b>레이어:</b> ${(data.layers || []).length}개</div>`;
 
   const prefix = (data.display_name || "MASK").replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 5) || "MASK";
   jobs = (data.layers || []).map((l, idx) => {
     let base = `${prefix}_L${l.layer}_${l.datatype}`;
     if (base.length > 12) base = `L${l.layer}_D${l.datatype}`;
     const fname = formatMebes12_2(base, idx);
-    return {
-      enabled: true, layer_spec: `${l.layer}:${l.datatype}`,
-      output_filename: fname, pattern_name: fname.split(".")[0],
-      mode: "", au: "", stripe: ""
-    };
+    return { enabled: true, layer_spec: `${l.layer}:${l.datatype}`, output_filename: fname, pattern_name: fname.split(".")[0], mode: "", au: "", stripe: "" };
   });
-  renderJobs();
-  syncTableToText();
+  renderJobs(); syncTableToText();
   document.getElementById("runStatus").textContent = `${jobs.length}개 레이어가 12.2 파일명 규칙으로 로드되었습니다.`;
 }
 
 async function uploadGdsFile(file) {
-  document.getElementById("runStatus").textContent = "GDS 파일 업로드 및 스캔 중...";
+  document.getElementById("runStatus").textContent = "GDS 업로드 및 스캔 중...";
   const resp = await fetch("/api/upload-gds?name=" + encodeURIComponent(file.name), { method: "POST", body: file });
   const data = await resp.json();
-  if (!resp.ok) { alert("GDS 스캔 오류: " + data.error); return; }
+  if (!resp.ok) { alert("GDS 오류: " + data.error); return; }
   applyScanResult(data);
 }
-
 async function scanLocalPath() {
-  const path = document.getElementById("localGdsPath").value.trim();
-  if (!path) { alert("GDS 파일 경로를 입력하세요."); return; }
-  const resp = await fetch("/api/scan-path", { method: "POST", body: path });
+  const p = document.getElementById("localGdsPath").value.trim();
+  if (!p) { alert("경로를 입력하세요."); return; }
+  const resp = await fetch("/api/scan-path", { method: "POST", body: p });
   const data = await resp.json();
   if (!resp.ok) { alert("경로 스캔 오류: " + data.error); return; }
   applyScanResult(data);
 }
+async function sendCurrentGdsToViewer() {
+  if (!currentGdsPath) { alert("먼저 GDS 파일을 불러오세요."); return; }
+  const resp = await fetch("/api/overlay-path?fmt=gds", { method: "POST", body: currentGdsPath });
+  const data = await resp.json();
+  if (!resp.ok) { alert("로드 오류: " + data.error); return; }
+  appendOverlayLayers(data.layers, true);
+}
 
 async function runBatch() {
-  const inTextTab = !document.getElementById("tabText").classList.contains("hidden");
-  const batchText = inTextTab ? document.getElementById("batchTextarea").value : buildBatchTextFromUI();
+  const inText = !document.getElementById("tabText").classList.contains("hidden");
+  const batchText = inText ? document.getElementById("batchTextarea").value : buildBatchTextFromUI();
   if (!currentGdsPath && !batchText.includes("input =")) { alert("먼저 GDS 파일을 불러오세요."); return; }
   const btn = document.getElementById("runBtn");
   btn.disabled = true;
@@ -590,9 +653,7 @@ async function runBatch() {
     document.getElementById("dlJobDeckBtn").classList.toggle("hidden", !lastJobDeckText);
 
     const okCount = data.results.filter(r => r.success).length;
-    document.getElementById("runStatus").textContent =
-      `완료: 총 ${data.results.length}건 중 ${okCount}건 성공 (Job Deck 자동 생성: ${lastJobDeckPath})`;
-
+    document.getElementById("runStatus").textContent = `완료: ${okCount}/${data.results.length} 성공 (Job Deck: ${lastJobDeckPath})`;
     document.getElementById("resultsWrap").classList.remove("hidden");
     document.getElementById("resultsBody").innerHTML = data.results.map(r => `
       <tr>
@@ -602,67 +663,52 @@ async function runBatch() {
         <td>${r.success ? `${r.total_figures} (${r.rectangles}/${r.parallelograms}/${r.trapezoids})` : esc(r.error)}</td>
         <td>${r.success ? r.stripes : '-'}</td>
         <td>${r.success ? (r.bytes.toLocaleString() + ' B') : '-'}</td>
-        <td>
-          ${r.success ? `
-            <button class="primary small" onclick="openViewerById(${r.download_id})">뷰어로 보기</button>
-            <a href="/api/download?id=${r.download_id}" style="margin-left:4px;"><button class="small">다운로드</button></a>
-          ` : '-'}
-        </td>
+        <td>${r.success ? `
+          <button class="primary small" onclick="addResultToViewer(${r.download_id})">+ 뷰어 오버랩</button>
+          <a href="/api/download?id=${r.download_id}" style="margin-left:4px;"><button class="small">다운로드</button></a>
+        ` : '-'}</td>
       </tr>`).join("");
-  } finally {
-    btn.disabled = false;
-  }
+  } finally { btn.disabled = false; }
 }
 
 function downloadBatchText() {
-  const inTextTab = !document.getElementById("tabText").classList.contains("hidden");
-  const content = inTextTab ? document.getElementById("batchTextarea").value : buildBatchTextFromUI();
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "batch.txt";
-  a.click();
+  const inText = !document.getElementById("tabText").classList.contains("hidden");
+  const blob = new Blob([inText ? document.getElementById("batchTextarea").value : buildBatchTextFromUI()], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "batch.txt"; a.click();
 }
-
 function downloadGeneratedJobDeck() {
   if (!lastJobDeckText) return;
   const blob = new Blob([lastJobDeckText], { type: "text/plain;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "mask_job.jb";
-  a.click();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "mask_job.jb"; a.click();
 }
-
-async function openGeneratedJobDeck() {
+async function openGeneratedJobDeckOverlay() {
   if (!lastJobDeckPath) return;
-  const resp = await fetch("/api/view-job-path", { method: "POST", body: lastJobDeckPath });
+  const resp = await fetch("/api/overlay-path?fmt=job", { method: "POST", body: lastJobDeckPath });
   const data = await resp.json();
   if (!resp.ok) { alert("Job Deck 열기 오류: " + data.error); return; }
-  loadJobDeckIntoViewer(data);
+  appendOverlayLayers(data.layers, true);
+}
+async function addResultToViewer(dlId) {
+  const resp = await fetch("/api/overlay-result?id=" + dlId);
+  const data = await resp.json();
+  if (!resp.ok) { alert("로드 오류: " + data.error); return; }
+  appendOverlayLayers(data.layers, true);
 }
 
-// ==================== INTERACTIVE MEBES & JOB DECK VIEWER ====================
+// ==================== MULTI-FORMAT CAD VIEWER ====================
 const canvas = document.getElementById("viewerCanvas");
 const ctx = canvas.getContext("2d");
 
-const LAYER_PALETTE = [
-  "#38bdf8", "#4ade80", "#fb923c", "#f472b6", "#a78bfa",
-  "#facc15", "#2dd4bf", "#f87171", "#60a5fa", "#c084fc"
-];
+let overlayLayers = []; // [{ id, name, source_format, color, opacity, visible, bbox_um, pattern_area_um2, shapes, ... }]
+let measurements = [];  // [{ type: 'ruler'|'angle', p1, p2, p3?, label }]
+let activeTool = "pan";
+let pendingPts = [];    // Points clicked so far for current measurement
+let snapPreview = null; // { x, y, kind: 'vertex'|'edge', edge?: [x1,y1,x2,y2] }
+let boxZoomStart = null;
+let boxZoomCur = null;
+let densityGrid = null; // { cols, rows, minX, minY, cellW, cellH, cells: [0..1], minPct, maxPct, avgPct }
 
-// Viewer model: either mode="mebes" (single MEBES doc) or mode="job" (Job Deck)
-let viewerState = {
-  mode: "none",
-  mebes: null,   // { label, header, figures: [[kind,stripe,yb,yt,xbl,xbr,xtl,xtr], ...], truncated }
-  job: null,     // { title, directory, plate_size_um, placements, patterns, raw_text }
-  visiblePlacements: [],
-  camX: 0,       // world center X in um
-  camY: 0,       // world center Y in um
-  scale: 1.0,    // pixels per um
-  worldBBox: { minX: 0, minY: 0, maxX: 100, maxY: 100 },
-  dragging: false,
-  lastMx: 0, lastMy: 0
-};
+let cam = { x: 0, y: 0, scale: 1.0, dragging: false, lastMx: 0, lastMy: 0, mouseWx: 0, mouseWy: 0 };
 
 function resizeCanvas() {
   const rect = canvas.getBoundingClientRect();
@@ -676,104 +722,381 @@ window.addEventListener("resize", () => { resizeCanvas(); renderCanvas(); });
 
 function worldToScreen(wx, wy) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  return [
-    (wx - viewerState.camX) * viewerState.scale + w * 0.5,
-    h * 0.5 - (wy - viewerState.camY) * viewerState.scale
-  ];
+  return [(wx - cam.x) * cam.scale + w * 0.5, h * 0.5 - (wy - cam.y) * cam.scale];
 }
-
 function screenToWorld(sx, sy) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  return [
-    (sx - w * 0.5) / viewerState.scale + viewerState.camX,
-    (h * 0.5 - sy) / viewerState.scale + viewerState.camY
-  ];
+  return [(sx - w * 0.5) / cam.scale + cam.x, (h * 0.5 - sy) / cam.scale + cam.y];
+}
+
+function getCombinedBBox() {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const L of overlayLayers) {
+    if (!L.visible || !L.shapes.length) continue;
+    const b = L.bbox_um;
+    if (b[2] > b[0] || b[3] > b[1]) {
+      minX = Math.min(minX, b[0]); minY = Math.min(minY, b[1]);
+      maxX = Math.max(maxX, b[2]); maxY = Math.max(maxY, b[3]);
+    }
+  }
+  if (!isFinite(minX)) return null;
+  return { minX, minY, maxX, maxY };
 }
 
 function fitView() {
-  const b = viewerState.worldBBox;
-  const w = canvas.clientWidth || 800, h = canvas.clientHeight || 560;
-  const bw = Math.max(1e-6, b.maxX - b.minX);
-  const bh = Math.max(1e-6, b.maxY - b.minY);
-  viewerState.camX = 0.5 * (b.minX + b.maxX);
-  viewerState.camY = 0.5 * (b.minY + b.maxY);
-  viewerState.scale = Math.min((w * 0.88) / bw, (h * 0.88) / bh);
+  const b = getCombinedBBox();
+  if (!b) { renderCanvas(); return; }
+  const w = canvas.clientWidth || 800, h = canvas.clientHeight || 600;
+  const bw = Math.max(1e-6, b.maxX - b.minX), bh = Math.max(1e-6, b.maxY - b.minY);
+  cam.x = 0.5 * (b.minX + b.maxX);
+  cam.y = 0.5 * (b.minY + b.maxY);
+  cam.scale = Math.min((w * 0.86) / bw, (h * 0.86) / bh);
   renderCanvas();
 }
 
 function zoomBy(factor, cx, cy) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  const sx = (cx !== undefined) ? cx : w * 0.5;
-  const sy = (cy !== undefined) ? cy : h * 0.5;
+  const sx = (cx !== undefined) ? cx : w * 0.5, sy = (cy !== undefined) ? cy : h * 0.5;
   const [wx, wy] = screenToWorld(sx, sy);
-  viewerState.scale = Math.max(1e-6, Math.min(1e7, viewerState.scale * factor));
-  viewerState.camX = wx - (sx - w * 0.5) / viewerState.scale;
-  viewerState.camY = wy - (h * 0.5 - sy) / viewerState.scale;
+  cam.scale = Math.max(1e-6, Math.min(1e7, cam.scale * factor));
+  cam.x = wx - (sx - w * 0.5) / cam.scale;
+  cam.y = wy - (h * 0.5 - sy) / cam.scale;
   renderCanvas();
 }
 
-function drawPatternFigures(pat, offsetX, offsetY, overrideColor, drawStripes) {
-  const au = pat.header.address_unit_um || 0.001;
-  const colorByType = document.getElementById("optColorByType").checked && !overrideColor;
-  const drawOutline = document.getElementById("optOutline").checked;
+function setTool(t) {
+  activeTool = t;
+  pendingPts = [];
+  snapPreview = null;
+  boxZoomStart = null;
+  boxZoomCur = null;
+  for (const id of ["pan", "boxzoom", "ruler", "ruler45", "corner", "edge", "angle"]) {
+    document.getElementById("tool_" + id).classList.toggle("active", id === t);
+  }
+  const hints = {
+    pan: "드래그: 이동 · 휠: 줌 · 파일 드롭: 오버랩 추가",
+    boxzoom: "확대할 영역을 마우스로 드래그하세요",
+    ruler: "시작점과 끝점을 차례로 클릭하세요 (ESC: 취소)",
+    ruler45: "시작점 클릭 후 0°/45°/90°/135° 방향으로 스냅됩니다",
+    corner: "도형 꼭짓점에 가까이 대면 자동 스냅됩니다 (2점 클릭)",
+    edge: "첫 번째 엣지 클릭 → 두 번째 엣지 클릭 (수직 거리 측정)",
+    angle: "첫 번째 점 → 꼭짓점(중심) → 세 번째 점 클릭 (3점 각도)"
+  };
+  document.getElementById("toolHint").textContent = hints[t] || "";
+  canvas.style.cursor = (t === "pan") ? "grab" : "crosshair";
+  renderCanvas();
+}
 
-  const typeFills = ["rgba(56,189,248,0.45)", "rgba(74,222,128,0.45)", "rgba(251,146,60,0.50)"];
-  const typeStrokes = ["#38bdf8", "#4ade80", "#fb923c"];
-
-  const figs = pat.figures || [];
-  for (let i = 0; i < figs.length; ++i) {
-    const f = figs[i];
-    const kind = f[0];
-    const yb = offsetY + f[2] * au;
-    const yt = offsetY + f[3] * au;
-    const xbl = offsetX + f[4] * au;
-    const xbr = offsetX + f[5] * au;
-    const xtl = offsetX + f[6] * au;
-    const xtr = offsetX + f[7] * au;
-
-    const [sblx, sbly] = worldToScreen(xbl, yb);
-    const [sbrx, sbry] = worldToScreen(xbr, yb);
-    const [strx, stry] = worldToScreen(xtr, yt);
-    const [stlx, stly] = worldToScreen(xtl, yt);
-
-    ctx.beginPath();
-    ctx.moveTo(sblx, sbly);
-    ctx.lineTo(sbrx, sbry);
-    ctx.lineTo(strx, stry);
-    ctx.lineTo(stlx, stly);
-    ctx.closePath();
-
-    ctx.fillStyle = overrideColor ? (overrideColor + "66") : (colorByType ? typeFills[kind] : "rgba(56,189,248,0.45)");
-    ctx.fill();
-    if (drawOutline) {
-      ctx.strokeStyle = overrideColor || (colorByType ? typeStrokes[kind] : "#38bdf8");
-      ctx.lineWidth = 1;
-      ctx.stroke();
+function appendOverlayLayers(newLayers, switchToViewer) {
+  if (!newLayers || !newLayers.length) return;
+  const hadLayers = overlayLayers.length > 0;
+  for (const L of newLayers) {
+    const col = LAYER_COLORS[overlayLayers.length % LAYER_COLORS.length];
+    L.color = col;
+    L.opacity = 0.45;
+    L.visible = true;
+    overlayLayers.push(L);
+    if (L.raw_text) {
+      document.getElementById("jobRawPanel").classList.remove("hidden");
+      document.getElementById("jobRawPre").textContent = L.raw_text;
     }
   }
+  renderLayerSidebar();
+  recalcDensity();
+  if (switchToViewer) switchMainView("viewer");
+  if (!hadLayers) fitView();
+  else renderCanvas();
+}
 
-  if (drawStripes && pat.header.stripe_height_au > 0) {
-    const shUm = pat.header.stripe_height_au * au;
-    const extW = (pat.header.extent_au[0] || 0) * au;
-    ctx.save();
-    ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = "rgba(148,163,184,0.45)";
-    ctx.fillStyle = "rgba(148,163,184,0.75)";
-    ctx.font = "11px monospace";
-    for (let s = 0; s <= pat.header.num_stripes; ++s) {
-      const yUm = offsetY + s * shUm;
-      const [x0, sy] = worldToScreen(offsetX, yUm);
-      const [x1] = worldToScreen(offsetX + Math.max(extW, shUm), yUm);
-      ctx.beginPath();
-      ctx.moveTo(x0, sy);
-      ctx.lineTo(x1, sy);
-      ctx.stroke();
-      if (s < pat.header.num_stripes) {
-        ctx.fillText("S" + s, x0 + 4, sy - 4);
+function clearAllOverlayLayers() {
+  overlayLayers = [];
+  densityGrid = null;
+  document.getElementById("jobRawPanel").classList.add("hidden");
+  renderLayerSidebar();
+  recalcDensity();
+  renderCanvas();
+}
+
+function removeOverlayLayer(idx) {
+  overlayLayers.splice(idx, 1);
+  renderLayerSidebar();
+  recalcDensity();
+  renderCanvas();
+}
+
+function renderLayerSidebar() {
+  document.getElementById("layerCountBadge").textContent = overlayLayers.length;
+  document.getElementById("statusLayers").textContent = `레이어: ${overlayLayers.length}개`;
+  const list = document.getElementById("overlayLayerList");
+  if (!overlayLayers.length) {
+    list.innerHTML = '<div class="muted">GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.</div>';
+    return;
+  }
+  list.innerHTML = overlayLayers.map((L, idx) => `
+    <div class="layer-item">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap;">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;overflow:hidden;">
+          <input type="checkbox" ${L.visible ? 'checked' : ''} onchange="overlayLayers[${idx}].visible=this.checked; recalcDensity(); renderCanvas();" />
+          <input type="color" value="${L.color}" style="width:20px;height:20px;border:none;background:none;padding:0;cursor:pointer;" onchange="overlayLayers[${idx}].color=this.value; renderCanvas();" />
+          <b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(L.name)}">${esc(L.name)}</b>
+        </label>
+        <button class="danger small" onclick="removeOverlayLayer(${idx})">×</button>
+      </div>
+      <div class="row" style="justify-content:space-between;font-size:11px;color:var(--muted);">
+        <span>도형: ${L.total_shapes.toLocaleString()} · 면적: ${L.pattern_area_um2.toFixed(2)} µm²</span>
+        <label style="display:flex;align-items:center;gap:4px;">투명도
+          <input type="range" min="0.1" max="1" step="0.05" value="${L.opacity}" style="width:55px;" onchange="overlayLayers[${idx}].opacity=parseFloat(this.value); renderCanvas();" />
+        </label>
+      </div>
+    </div>`).join("");
+}
+
+// ==================== CHIP AREA & PATTERN DENSITY ====================
+function recalcDensity() {
+  const el = document.getElementById("densityStats");
+  const bb = getCombinedBBox();
+  if (!bb) {
+    densityGrid = null;
+    el.innerHTML = '<div class="muted">활성 레이어가 없습니다.</div>';
+    return;
+  }
+  const chipW = bb.maxX - bb.minX;
+  const chipH = bb.maxY - bb.minY;
+  const chipArea = chipW * chipH;
+  let patArea = 0;
+  let totalShapes = 0;
+  for (const L of overlayLayers) {
+    if (!L.visible) continue;
+    patArea += L.pattern_area_um2;
+    totalShapes += L.total_shapes;
+  }
+  const globalDensity = chipArea > 0 ? Math.min(100, (patArea / chipArea) * 100.0) : 0;
+
+  // Compute 16x16 local density grid (bbox overlap approximation per shape)
+  const N = 16;
+  const cellW = Math.max(1e-9, chipW / N);
+  const cellH = Math.max(1e-9, chipH / N);
+  const cellArea = cellW * cellH;
+  const cells = new Float64Array(N * N);
+
+  for (const L of overlayLayers) {
+    if (!L.visible) continue;
+    for (const s of L.shapes) {
+      let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+      for (let i = 1; i + 1 < s.length; i += 2) {
+        if (s[i] < sx0) sx0 = s[i]; if (s[i] > sx1) sx1 = s[i];
+        if (s[i+1] < sy0) sy0 = s[i+1]; if (s[i+1] > sy1) sy1 = s[i+1];
+      }
+      const c0 = Math.max(0, Math.floor((sx0 - bb.minX) / cellW));
+      const c1 = Math.min(N - 1, Math.floor((sx1 - bb.minX) / cellW));
+      const r0 = Math.max(0, Math.floor((sy0 - bb.minY) / cellH));
+      const r1 = Math.min(N - 1, Math.floor((sy1 - bb.minY) / cellH));
+      for (let r = r0; r <= r1; ++r) {
+        const cy0 = bb.minY + r * cellH, cy1 = cy0 + cellH;
+        const oy = Math.max(0, Math.min(sy1, cy1) - Math.max(sy0, cy0));
+        if (oy <= 0) continue;
+        for (let c = c0; c <= c1; ++c) {
+          const cx0 = bb.minX + c * cellW, cx1 = cx0 + cellW;
+          const ox = Math.max(0, Math.min(sx1, cx1) - Math.max(sx0, cx0));
+          if (ox > 0) cells[r * N + c] += ox * oy;
+        }
       }
     }
-    ctx.restore();
   }
+  let minD = 100, maxD = 0, sumD = 0;
+  for (let i = 0; i < N * N; ++i) {
+    const pct = Math.min(100, (cells[i] / cellArea) * 100.0);
+    cells[i] = pct;
+    if (pct < minD) minD = pct;
+    if (pct > maxD) maxD = pct;
+    sumD += pct;
+  }
+  densityGrid = { cols: N, rows: N, minX: bb.minX, minY: bb.minY, cellW, cellH, cells, minPct: minD, maxPct: maxD, avgPct: sumD / (N * N) };
+
+  el.innerHTML = `
+    <div class="kv"><span>Chip Size</span><b>${chipW.toFixed(3)} × ${chipH.toFixed(3)} µm</b></div>
+    <div class="kv"><span>Chip Area</span><b>${chipArea.toFixed(2)} µm² (${(chipArea * 1e-6).toFixed(6)} mm²)</b></div>
+    <div class="kv"><span>Pattern Area</span><b>${patArea.toFixed(2)} µm²</b></div>
+    <div class="kv"><span>Global Density</span><b style="color:var(--accent);">${globalDensity.toFixed(2)} %</b></div>
+    <div class="kv"><span>Local Density (16×16)</span><b>Min ${minD.toFixed(1)}% / Max ${maxD.toFixed(1)}%</b></div>
+    <div class="kv"><span>Active Shapes</span><b>${totalShapes.toLocaleString()}</b></div>`;
+}
+
+function toggleDensityMap() {
+  if (document.getElementById("optDensityMap").checked && !densityGrid) recalcDensity();
+  renderCanvas();
+}
+
+// ==================== GEOMETRY SNAPPING FOR MEASUREMENTS ====================
+function findNearestVertex(wx, wy, maxPx) {
+  const maxW = maxPx / cam.scale;
+  let bestDist2 = maxW * maxW;
+  let best = null;
+  for (const L of overlayLayers) {
+    if (!L.visible) continue;
+    for (const s of L.shapes) {
+      for (let i = 1; i + 1 < s.length; i += 2) {
+        const dx = s[i] - wx, dy = s[i + 1] - wy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestDist2) {
+          bestDist2 = d2;
+          best = { x: s[i], y: s[i + 1], kind: "vertex" };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function findNearestEdge(wx, wy, maxPx) {
+  const maxW = maxPx / cam.scale;
+  let bestDist2 = maxW * maxW;
+  let best = null;
+  for (const L of overlayLayers) {
+    if (!L.visible) continue;
+    for (const s of L.shapes) {
+      const n = (s.length - 1) >> 1;
+      for (let i = 0; i < n; ++i) {
+        const j = (i + 1) % n;
+        const x1 = s[1 + i * 2], y1 = s[2 + i * 2];
+        const x2 = s[1 + j * 2], y2 = s[2 + j * 2];
+        const ex = x2 - x1, ey = y2 - y1;
+        const len2 = ex * ex + ey * ey;
+        if (len2 < 1e-18) continue;
+        let t = ((wx - x1) * ex + (wy - y1) * ey) / len2;
+        t = Math.max(0, Math.min(1, t));
+        const px = x1 + t * ex, py = y1 + t * ey;
+        const dx = wx - px, dy = wy - py;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestDist2) {
+          bestDist2 = d2;
+          best = { x: px, y: py, kind: "edge", edge: [x1, y1, x2, y2] };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function snap45(origin, wx, wy) {
+  const dx = wx - origin.x, dy = wy - origin.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-12) return { x: wx, y: wy };
+  const ang = Math.atan2(dy, dx);
+  const snappedAng = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+  return { x: origin.x + dist * Math.cos(snappedAng), y: origin.y + dist * Math.sin(snappedAng) };
+}
+
+function projectPointToLine(px, py, edge) {
+  const [x1, y1, x2, y2] = edge;
+  const ex = x2 - x1, ey = y2 - y1;
+  const len2 = ex * ex + ey * ey;
+  if (len2 < 1e-18) return { x: x1, y: y1 };
+  const t = ((px - x1) * ex + (py - y1) * ey) / len2;
+  return { x: x1 + t * ex, y: y1 + t * ey };
+}
+
+function formatDistLabel(p1, p2, prefix) {
+  const dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const d = Math.hypot(dx, dy);
+  const deg = (Math.atan2(dy, dx) * 180 / Math.PI);
+  const dStr = d < 1.0 ? `${(d * 1000).toFixed(1)} nm` : `${d.toFixed(4)} µm`;
+  return `${prefix}D=${dStr} (ΔX=${Math.abs(dx).toFixed(3)}, ΔY=${Math.abs(dy).toFixed(3)} µm, ${deg.toFixed(1)}°)`;
+}
+
+function renderMeasurementsList() {
+  document.getElementById("measCountBadge").textContent = measurements.length;
+  const el = document.getElementById("measurementsList");
+  if (!measurements.length) {
+    el.innerHTML = '<div class="muted">상단 측정 도구를 선택해 캔버스를 클릭하세요.</div>';
+    return;
+  }
+  el.innerHTML = measurements.map((m, idx) => `
+    <div class="meas-item">
+      <span>${esc(m.label)}</span>
+      <button class="danger small" onclick="measurements.splice(${idx},1); renderMeasurementsList(); renderCanvas();">×</button>
+    </div>`).join("");
+}
+
+function clearMeasurements() {
+  measurements = [];
+  pendingPts = [];
+  renderMeasurementsList();
+  renderCanvas();
+}
+
+// ==================== CANVAS RENDERING ====================
+function hexToRgba(hex, alpha) {
+  const c = hex.replace("#", "");
+  const r = parseInt(c.slice(0, 2), 16), g = parseInt(c.slice(2, 4), 16), b = parseInt(c.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function drawRulerOverlay(p1, p2, label, isPreview) {
+  const [x1, y1] = worldToScreen(p1.x, p1.y);
+  const [x2, y2] = worldToScreen(p2.x, p2.y);
+  ctx.save();
+  ctx.strokeStyle = isPreview ? "#fde047" : "#facc15";
+  ctx.lineWidth = 1.8;
+  if (isPreview) ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  // Delta X / Delta Y guide lines
+  ctx.setLineDash([2, 3]);
+  ctx.strokeStyle = "rgba(250,204,21,0.45)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1); ctx.lineTo(x2, y1); ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  // Endpoints
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#facc15";
+  ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x2, y2, 3.5, 0, Math.PI * 2); ctx.fill();
+
+  // Label pill
+  const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2) - 10;
+  ctx.font = "11.5px monospace";
+  const tw = ctx.measureText(label).width;
+  ctx.fillStyle = "rgba(15,23,42,0.88)";
+  ctx.fillRect(mx - tw * 0.5 - 5, my - 12, tw + 10, 17);
+  ctx.strokeStyle = "#facc15";
+  ctx.strokeRect(mx - tw * 0.5 - 5, my - 12, tw + 10, 17);
+  ctx.fillStyle = "#fef08a";
+  ctx.fillText(label, mx - tw * 0.5, my);
+  ctx.restore();
+}
+
+function drawAngleOverlay(p1, pv, p2, label, isPreview) {
+  const [x1, y1] = worldToScreen(p1.x, p1.y);
+  const [xv, yv] = worldToScreen(pv.x, pv.y);
+  const [x2, y2] = worldToScreen(p2.x, p2.y);
+  ctx.save();
+  ctx.strokeStyle = isPreview ? "#f472b6" : "#ec4899";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1); ctx.lineTo(xv, yv); ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  const a1 = Math.atan2(y1 - yv, x1 - xv);
+  const a2 = Math.atan2(y2 - yv, x2 - xv);
+  let diff = a2 - a1;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  ctx.beginPath();
+  ctx.arc(xv, yv, 24, a1, a1 + diff, diff < 0);
+  ctx.stroke();
+
+  ctx.font = "12px monospace";
+  const tw = ctx.measureText(label).width;
+  ctx.fillStyle = "rgba(15,23,42,0.88)";
+  ctx.fillRect(xv + 10, yv - 20, tw + 10, 18);
+  ctx.fillStyle = "#fbcfe8";
+  ctx.fillText(label, xv + 15, yv - 7);
+  ctx.restore();
 }
 
 function renderCanvas() {
@@ -781,8 +1104,8 @@ function renderCanvas() {
   if (w <= 0 || h <= 0) return;
   ctx.clearRect(0, 0, w, h);
 
-  // Subtle origin crosshair
-  if (document.getElementById("optPlate").checked) {
+  // Origin axes & mask plate
+  if (document.getElementById("optAxis").checked) {
     const [ox, oy] = worldToScreen(0, 0);
     ctx.strokeStyle = "rgba(148,163,184,0.22)";
     ctx.lineWidth = 1;
@@ -790,210 +1113,352 @@ function renderCanvas() {
     ctx.moveTo(0, oy); ctx.lineTo(w, oy);
     ctx.moveTo(ox, 0); ctx.lineTo(ox, h);
     ctx.stroke();
+
+    for (const L of overlayLayers) {
+      if (L.visible && L.plate_size_um > 0) {
+        const half = L.plate_size_um * 0.5;
+        const [p0x, p0y] = worldToScreen(-half, half);
+        const [p1x, p1y] = worldToScreen(half, -half);
+        ctx.save();
+        ctx.setLineDash([8, 6]);
+        ctx.strokeStyle = "rgba(248,250,252,0.28)";
+        ctx.strokeRect(p0x, p0y, p1x - p0x, p1y - p0y);
+        ctx.restore();
+        break;
+      }
+    }
   }
 
-  if (viewerState.mode === "mebes" && viewerState.mebes) {
-    drawPatternFigures(viewerState.mebes, 0, 0, null, document.getElementById("optStripes").checked);
-  } else if (viewerState.mode === "job" && viewerState.job) {
-    const job = viewerState.job;
-    // Draw mask plate boundary centered at (0,0) if enabled
-    if (document.getElementById("optPlate").checked && job.plate_size_um > 0) {
-      const half = job.plate_size_um * 0.5;
-      const [p0x, p0y] = worldToScreen(-half, half);
-      const [p1x, p1y] = worldToScreen(half, -half);
-      ctx.save();
-      ctx.setLineDash([8, 6]);
-      ctx.strokeStyle = "rgba(248,250,252,0.3)";
-      ctx.strokeRect(p0x, p0y, p1x - p0x, p1y - p0y);
-      ctx.restore();
+  const doFill = document.getElementById("optFill").checked;
+  const doOutline = document.getElementById("optOutline").checked;
+  const mebesTypeCol = document.getElementById("optMebesTypeColor").checked;
+  const showStripes = document.getElementById("optStripes").checked;
+  const typeColors = ["#38bdf8", "#4ade80", "#fb923c", "#a78bfa"];
+
+  // Render all visible overlay layers
+  for (const L of overlayLayers) {
+    if (!L.visible) continue;
+    const baseHex = L.color || "#38bdf8";
+    const fillCol = hexToRgba(baseHex, L.opacity);
+
+    for (const s of L.shapes) {
+      if (s.length < 7) continue;
+      const kind = s[0];
+      ctx.beginPath();
+      const [sx0, sy0] = worldToScreen(s[1], s[2]);
+      ctx.moveTo(sx0, sy0);
+      for (let i = 3; i + 1 < s.length; i += 2) {
+        const [sx, sy] = worldToScreen(s[i], s[i + 1]);
+        ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+
+      const useColor = (mebesTypeCol && L.source_format === "mebes") ? typeColors[kind] : baseHex;
+      if (doFill) {
+        ctx.fillStyle = (mebesTypeCol && L.source_format === "mebes") ? hexToRgba(useColor, L.opacity) : fillCol;
+        ctx.fill();
+      }
+      if (doOutline) {
+        ctx.strokeStyle = useColor;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
     }
 
-    const showStripes = document.getElementById("optStripes").checked;
-    job.placements.forEach((pl, idx) => {
-      if (!viewerState.visiblePlacements[idx]) return;
-      const col = LAYER_PALETTE[idx % LAYER_PALETTE.length];
-      const pat = (pl.loaded && pl.pattern_index >= 0) ? job.patterns[pl.pattern_index] : null;
-      for (let r = 0; r < Math.max(1, pl.rows); ++r) {
-        for (let c = 0; c < Math.max(1, pl.cols); ++c) {
-          const px = pl.x_um + c * (pl.pitch_x_um || 0);
-          const py = pl.y_um + r * (pl.pitch_y_um || 0);
-          if (pat) {
-            drawPatternFigures(pat, px, py, col, showStripes);
-          } else {
-            // Missing file placeholder box
-            const [sx0, sy0] = worldToScreen(px, py + 10);
-            const [sx1, sy1] = worldToScreen(px + 10, py);
-            ctx.strokeStyle = col;
-            ctx.strokeRect(sx0, sy0, Math.max(16, sx1 - sx0), Math.max(16, sy1 - sy0));
-            ctx.fillStyle = col;
-            ctx.font = "11px monospace";
-            ctx.fillText(pl.pattern_file + " (미발견)", sx0 + 3, sy0 + 12);
-          }
+    // Stripe boundary overlay for MEBES layers
+    if (showStripes && L.stripe_height_um > 0 && L.num_stripes > 0) {
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "rgba(148,163,184,0.4)";
+      ctx.fillStyle = "rgba(148,163,184,0.75)";
+      ctx.font = "10.5px monospace";
+      const ox = L.origin_um[0], oy = L.origin_um[1];
+      const maxX = Math.max(L.bbox_um[2], ox + L.stripe_height_um);
+      for (let st = 0; st <= L.num_stripes; ++st) {
+        const yUm = oy + st * L.stripe_height_um;
+        const [x0, sy] = worldToScreen(ox, yUm);
+        const [x1] = worldToScreen(maxX, yUm);
+        ctx.beginPath(); ctx.moveTo(x0, sy); ctx.lineTo(x1, sy); ctx.stroke();
+        if (st < L.num_stripes) ctx.fillText("S" + st, x0 + 3, sy - 3);
+      }
+      ctx.restore();
+    }
+  }
+
+  // Local Density Heatmap Overlay (16x16)
+  if (document.getElementById("optDensityMap").checked && densityGrid) {
+    const g = densityGrid;
+    ctx.save();
+    for (let r = 0; r < g.rows; ++r) {
+      for (let c = 0; c < g.cols; ++c) {
+        const pct = g.cells[r * g.cols + c];
+        const x0 = g.minX + c * g.cellW, y0 = g.minY + r * g.cellH;
+        const [sx0, sy1] = worldToScreen(x0, y0);
+        const [sx1, sy0] = worldToScreen(x0 + g.cellW, y0 + g.cellH);
+        // Hue 220 (blue=0%) -> 0 (red=100%)
+        const hue = Math.max(0, 220 - (pct / 100.0) * 220);
+        ctx.fillStyle = `hsla(${hue}, 85%, 50%, 0.30)`;
+        ctx.fillRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+        ctx.strokeStyle = "rgba(255,255,255,0.18)";
+        ctx.strokeRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+        if ((sx1 - sx0) > 28 && (sy1 - sy0) > 16) {
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "10px monospace";
+          ctx.fillText(pct.toFixed(0) + "%", sx0 + 3, sy0 + 12);
         }
       }
-    });
-  } else {
+    }
+    ctx.restore();
+  }
+
+  // Saved measurements
+  for (const m of measurements) {
+    if (m.type === "ruler") drawRulerOverlay(m.p1, m.p2, m.label, false);
+    else if (m.type === "angle") drawAngleOverlay(m.p1, m.p2, m.p3, m.label, false);
+  }
+
+  // Active in-progress measurement preview
+  const curPt = snapPreview ? { x: snapPreview.x, y: snapPreview.y } : { x: cam.mouseWx, y: cam.mouseWy };
+  if (pendingPts.length === 1 && (activeTool === "ruler" || activeTool === "ruler45" || activeTool === "corner" || activeTool === "edge")) {
+    let p2 = curPt;
+    if (activeTool === "ruler45") p2 = snap45(pendingPts[0], curPt.x, curPt.y);
+    else if (activeTool === "edge" && pendingPts[0].edge) {
+      const proj = projectPointToLine(curPt.x, curPt.y, pendingPts[0].edge);
+      drawRulerOverlay(proj, curPt, formatDistLabel(proj, curPt, "[Edge] "), true);
+      p2 = null;
+    }
+    if (p2) drawRulerOverlay(pendingPts[0], p2, formatDistLabel(pendingPts[0], p2, ""), true);
+  } else if (activeTool === "angle") {
+    if (pendingPts.length === 1) {
+      drawRulerOverlay(pendingPts[0], curPt, "꼭짓점 클릭", true);
+    } else if (pendingPts.length === 2) {
+      const a1 = Math.atan2(pendingPts[0].y - pendingPts[1].y, pendingPts[0].x - pendingPts[1].x);
+      const a2 = Math.atan2(curPt.y - pendingPts[1].y, curPt.x - pendingPts[1].x);
+      let deg = Math.abs((a2 - a1) * 180 / Math.PI);
+      if (deg > 180) deg = 360 - deg;
+      drawAngleOverlay(pendingPts[0], pendingPts[1], curPt, `∠ ${deg.toFixed(2)}°`, true);
+    }
+  }
+
+  // Snap target highlight
+  if (snapPreview) {
+    ctx.save();
+    if (snapPreview.kind === "edge" && snapPreview.edge) {
+      const [ex1, ey1] = worldToScreen(snapPreview.edge[0], snapPreview.edge[1]);
+      const [ex2, ey2] = worldToScreen(snapPreview.edge[2], snapPreview.edge[3]);
+      ctx.strokeStyle = "#4ade80";
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(ex1, ey1); ctx.lineTo(ex2, ey2); ctx.stroke();
+    }
+    const [sx, sy] = worldToScreen(snapPreview.x, snapPreview.y);
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sx - 5, sy - 5, 10, 10);
+    ctx.restore();
+  }
+
+  // Box Zoom selection rectangle
+  if (boxZoomStart && boxZoomCur) {
+    ctx.save();
+    ctx.strokeStyle = "#38bdf8";
+    ctx.fillStyle = "rgba(56,189,248,0.18)";
+    ctx.lineWidth = 1.5;
+    const x = Math.min(boxZoomStart.sx, boxZoomCur.sx);
+    const y = Math.min(boxZoomStart.sy, boxZoomCur.sy);
+    const bw = Math.abs(boxZoomCur.sx - boxZoomStart.sx);
+    const bh = Math.abs(boxZoomCur.sy - boxZoomStart.sy);
+    ctx.fillRect(x, y, bw, bh);
+    ctx.strokeRect(x, y, bw, bh);
+    ctx.restore();
+  }
+
+  if (!overlayLayers.length) {
     ctx.fillStyle = "#64748b";
     ctx.font = "14px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("MEBES 파일(.00/.01) 또는 Job Deck(.jb)을 열어 패턴을 확인하세요", w * 0.5, h * 0.5);
+    ctx.fillText("GDS / OASIS / MEBES / Job Deck 파일을 드래그하거나 '+ 파일 오버랩 추가'를 클릭하세요", w * 0.5, h * 0.5);
     ctx.textAlign = "left";
   }
 
-  document.getElementById("statusZoom").textContent = `Scale: ${viewerState.scale.toFixed(2)} px/µm`;
+  document.getElementById("statusZoom").textContent = `Scale: ${cam.scale.toFixed(2)} px/µm`;
 }
 
-function loadMebesIntoViewer(data) {
-  viewerState.mode = "mebes";
-  viewerState.mebes = data;
-  viewerState.job = null;
-
-  const h = data.header;
-  const au = h.address_unit_um || 0.001;
-  viewerState.worldBBox = {
-    minX: 0, minY: 0,
-    maxX: Math.max(1e-3, (h.extent_au[0] || 100) * au),
-    maxY: Math.max(1e-3, (h.extent_au[1] || 100) * au)
-  };
-
-  document.getElementById("sidebarTitle").textContent = `MEBES 패턴: ${data.label}`;
-  document.getElementById("statusFile").textContent = `${data.label} (Mode ${h.mode}, ${h.total_figures} figs)`;
-  document.getElementById("legendBox").classList.remove("hidden");
-  document.getElementById("jobLayersBox").classList.add("hidden");
-  document.getElementById("jobRawBox").classList.add("hidden");
-
-  document.getElementById("sidebarInfo").innerHTML = `
-    <div class="kv"><span>Pattern Name</span><b>${esc(h.pattern_name)}</b></div>
-    <div class="kv"><span>MEBES Mode</span><b>Mode ${h.mode}</b></div>
-    <div class="kv"><span>Address Unit</span><b>${h.address_unit_um} µm (${h.address_unit_nm} nm)</b></div>
-    <div class="kv"><span>Stripe Height</span><b>${h.stripe_height_au} AU (${(h.stripe_height_au * au).toFixed(3)} µm)</b></div>
-    <div class="kv"><span>Stripes</span><b>${h.num_stripes}</b></div>
-    <div class="kv"><span>Total Figures</span><b>${h.total_figures.toLocaleString()}</b></div>
-    <div class="kv"><span>Rect / Para / Trap</span><b>${h.rectangles} / ${h.parallelograms} / ${h.trapezoids}</b></div>
-    <div class="kv"><span>Extent</span><b>${(h.extent_au[0]*au).toFixed(3)} × ${(h.extent_au[1]*au).toFixed(3)} µm</b></div>
-    <div class="kv"><span>Origin (AU)</span><b>(${h.origin_au[0]}, ${h.origin_au[1]})</b></div>
-    <div class="kv"><span>Total Area</span><b>${(h.total_area_au2 * au * au).toFixed(4)} µm²</b></div>
-    <div class="kv"><span>File Size</span><b>${h.file_bytes.toLocaleString()} B (${h.total_sectors} sectors)</b></div>
-    ${data.truncated ? '<div class="status-warn" style="margin-top:6px;">⚠ 표시 한도(200,000 figures)로 일부만 렌더링됨</div>' : ''}
-  `;
-
-  switchMainView("viewer");
-  fitView();
-}
-
-function loadJobDeckIntoViewer(data) {
-  viewerState.mode = "job";
-  viewerState.job = data;
-  viewerState.mebes = null;
-  viewerState.visiblePlacements = data.placements.map(() => true);
-
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  data.placements.forEach(pl => {
-    const pat = (pl.loaded && pl.pattern_index >= 0) ? data.patterns[pl.pattern_index] : null;
-    const wUm = pat ? (pat.header.extent_au[0] * pat.header.address_unit_um) : 10;
-    const hUm = pat ? (pat.header.extent_au[1] * pat.header.address_unit_um) : 10;
-    const endX = pl.x_um + Math.max(0, pl.cols - 1) * (pl.pitch_x_um || 0) + wUm;
-    const endY = pl.y_um + Math.max(0, pl.rows - 1) * (pl.pitch_y_um || 0) + hUm;
-    minX = Math.min(minX, pl.x_um);
-    minY = Math.min(minY, pl.y_um);
-    maxX = Math.max(maxX, endX);
-    maxY = Math.max(maxY, endY);
-  });
-  if (!isFinite(minX)) {
-    const half = (data.plate_size_um || 152400) * 0.5;
-    minX = -half; minY = -half; maxX = half; maxY = half;
-  }
-  viewerState.worldBBox = { minX, minY, maxX, maxY };
-
-  document.getElementById("sidebarTitle").textContent = `Job Deck: ${data.title}`;
-  document.getElementById("statusFile").textContent = `Job Deck "${data.title}" (${data.placements.length} placements)`;
-  document.getElementById("legendBox").classList.add("hidden");
-  document.getElementById("jobLayersBox").classList.remove("hidden");
-  document.getElementById("jobRawBox").classList.remove("hidden");
-  document.getElementById("jobRawPre").textContent = data.raw_text || "";
-
-  document.getElementById("sidebarInfo").innerHTML = `
-    <div class="kv"><span>Job Title</span><b>${esc(data.title)}</b></div>
-    <div class="kv"><span>Plate Size</span><b>${(data.plate_size_um / 1000).toFixed(1)} mm</b></div>
-    <div class="kv"><span>Directory</span><b>${esc(data.directory)}</b></div>
-    <div class="kv"><span>Placements</span><b>${data.placements.length}</b></div>
-    <div class="kv"><span>Loaded MEBES</span><b>${data.patterns.length}</b></div>`;
-
-  document.getElementById("jobLayersList").innerHTML = data.placements.map((pl, idx) => {
-    const col = LAYER_PALETTE[idx % LAYER_PALETTE.length];
-    return `
-      <label class="layer-item" style="cursor:pointer;">
-        <input type="checkbox" checked onchange="viewerState.visiblePlacements[${idx}]=this.checked; renderCanvas();" />
-        <div style="flex:1;">
-          <div>
-            <span class="swatch" style="background:${col};"></span>
-            <b>${esc(pl.pattern_file)}</b>
-            ${pl.valid_mebes_name ? '<span class="status-ok" style="font-size:10px;">[12.2]</span>' : ''}
-          </div>
-          <div class="muted">
-            (${pl.x_um}, ${pl.y_um}) µm · ${pl.cols}×${pl.rows}
-            ${pl.label ? '· ' + esc(pl.label) : ''}
-            ${pl.loaded ? '' : ' · <span class="status-err">파일 없음</span>'}
-          </div>
-        </div>
-      </label>`;
-  }).join("");
-
-  switchMainView("viewer");
-  fitView();
-}
-
-async function openViewerById(id) {
-  const resp = await fetch("/api/view?id=" + id);
-  const data = await resp.json();
-  if (!resp.ok) { alert("뷰어 로드 오류: " + data.error); return; }
-  loadMebesIntoViewer(data);
-}
-
-async function openViewerLocalPath(kind) {
-  const path = document.getElementById("viewerLocalPath").value.trim();
-  if (!path) { alert("파일 경로를 입력하세요."); return; }
-  const url = (kind === "job") ? "/api/view-job-path" : "/api/view-path";
-  const resp = await fetch(url, { method: "POST", body: path });
-  const data = await resp.json();
-  if (!resp.ok) { alert("열기 오류: " + data.error); return; }
-  if (kind === "job") loadJobDeckIntoViewer(data);
-  else loadMebesIntoViewer(data);
-}
-
-// Canvas mouse pan & zoom
+// ==================== CANVAS MOUSE & KEYBOARD EVENTS ====================
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
   const rect = canvas.getBoundingClientRect();
-  zoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - rect.left, e.clientY - rect.top);
+  zoomBy(e.deltaY < 0 ? 1.22 : 1 / 1.22, e.clientX - rect.left, e.clientY - rect.top);
 }, { passive: false });
 
 canvas.addEventListener("mousedown", e => {
-  viewerState.dragging = true;
-  viewerState.lastMx = e.clientX;
-  viewerState.lastMy = e.clientY;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  const [wx, wy] = screenToWorld(sx, sy);
+
+  if (e.button === 1 || activeTool === "pan") {
+    cam.dragging = true; cam.lastMx = e.clientX; cam.lastMy = e.clientY;
+    canvas.style.cursor = "grabbing";
+    return;
+  }
+  if (activeTool === "boxzoom") {
+    boxZoomStart = { sx, sy, wx, wy };
+    boxZoomCur = { sx, sy, wx, wy };
+    return;
+  }
+
+  // Measurement clicks
+  const pt = snapPreview ? { x: snapPreview.x, y: snapPreview.y, edge: snapPreview.edge } : { x: wx, y: wy };
+
+  if (activeTool === "ruler" || activeTool === "ruler45" || activeTool === "corner") {
+    if (pendingPts.length === 0) {
+      pendingPts.push(pt);
+    } else {
+      const p1 = pendingPts[0];
+      const p2 = (activeTool === "ruler45") ? snap45(p1, pt.x, pt.y) : pt;
+      const prefix = activeTool === "corner" ? "[C2C] " : (activeTool === "ruler45" ? "[45°] " : "");
+      measurements.push({ type: "ruler", p1, p2, label: formatDistLabel(p1, p2, prefix) });
+      pendingPts = [];
+      renderMeasurementsList();
+    }
+    renderCanvas();
+  } else if (activeTool === "edge") {
+    if (pendingPts.length === 0) {
+      if (!pt.edge) { alert("도형의 변(Edge) 가까이 클릭해주세요."); return; }
+      pendingPts.push(pt);
+    } else {
+      const proj = projectPointToLine(pt.x, pt.y, pendingPts[0].edge);
+      measurements.push({ type: "ruler", p1: proj, p2: pt, label: formatDistLabel(proj, pt, "[E2E] ") });
+      pendingPts = [];
+      renderMeasurementsList();
+    }
+    renderCanvas();
+  } else if (activeTool === "angle") {
+    pendingPts.push(pt);
+    if (pendingPts.length === 3) {
+      const [p1, pv, p2] = pendingPts;
+      const a1 = Math.atan2(p1.y - pv.y, p1.x - pv.x);
+      const a2 = Math.atan2(p2.y - pv.y, p2.x - pv.x);
+      let deg = Math.abs((a2 - a1) * 180 / Math.PI);
+      if (deg > 180) deg = 360 - deg;
+      measurements.push({ type: "angle", p1, p2: pv, p3: p2, label: `∠ ${deg.toFixed(2)}° (보각 ${(180 - deg).toFixed(2)}°)` });
+      pendingPts = [];
+      renderMeasurementsList();
+    }
+    renderCanvas();
+  }
 });
-window.addEventListener("mouseup", () => { viewerState.dragging = false; });
+
+window.addEventListener("mouseup", () => {
+  if (cam.dragging) {
+    cam.dragging = false;
+    canvas.style.cursor = (activeTool === "pan") ? "grab" : "crosshair";
+  }
+  if (boxZoomStart && boxZoomCur) {
+    const bw = Math.abs(boxZoomCur.wx - boxZoomStart.wx);
+    const bh = Math.abs(boxZoomCur.wy - boxZoomStart.wy);
+    if (bw > 1e-6 && bh > 1e-6 && Math.abs(boxZoomCur.sx - boxZoomStart.sx) > 8) {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      cam.x = 0.5 * (boxZoomStart.wx + boxZoomCur.wx);
+      cam.y = 0.5 * (boxZoomStart.wy + boxZoomCur.wy);
+      cam.scale = Math.min((w * 0.92) / bw, (h * 0.92) / bh);
+    }
+    boxZoomStart = null; boxZoomCur = null;
+    renderCanvas();
+  }
+});
+
 canvas.addEventListener("mousemove", e => {
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
-  if (viewerState.dragging) {
-    const dx = e.clientX - viewerState.lastMx;
-    const dy = e.clientY - viewerState.lastMy;
-    viewerState.lastMx = e.clientX;
-    viewerState.lastMy = e.clientY;
-    viewerState.camX -= dx / viewerState.scale;
-    viewerState.camY += dy / viewerState.scale;
+  const [wx, wy] = screenToWorld(sx, sy);
+  cam.mouseWx = wx; cam.mouseWy = wy;
+
+  if (cam.dragging) {
+    cam.x -= (e.clientX - cam.lastMx) / cam.scale;
+    cam.y += (e.clientY - cam.lastMy) / cam.scale;
+    cam.lastMx = e.clientX; cam.lastMy = e.clientY;
+    renderCanvas();
+  } else if (boxZoomStart) {
+    boxZoomCur = { sx, sy, wx, wy };
+    renderCanvas();
+  } else if (activeTool === "corner" || activeTool === "angle") {
+    snapPreview = findNearestVertex(wx, wy, 16);
+    renderCanvas();
+  } else if (activeTool === "edge") {
+    snapPreview = findNearestEdge(wx, wy, 16);
+    renderCanvas();
+  } else if (pendingPts.length > 0) {
+    snapPreview = null;
     renderCanvas();
   }
-  const [wx, wy] = screenToWorld(sx, sy);
-  let extra = "";
-  if (viewerState.mode === "mebes" && viewerState.mebes) {
-    const au = viewerState.mebes.header.address_unit_um || 0.001;
-    extra = `  (${Math.round(wx / au)} AU, ${Math.round(wy / au)} AU)`;
-  }
-  document.getElementById("statusCursor").textContent = `X: ${wx.toFixed(3)} µm, Y: ${wy.toFixed(3)} µm${extra}`;
+
+  document.getElementById("statusCursor").textContent =
+    `X: ${wx.toFixed(4)} µm (${Math.round(wx * 1000)} nm), Y: ${wy.toFixed(4)} µm (${Math.round(wy * 1000)} nm)`;
 });
+
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape") { pendingPts = []; boxZoomStart = null; renderCanvas(); }
+});
+
+// ==================== OVERLAY FILE UPLOAD & SAVE AS OASIS ====================
+async function uploadOverlayFiles(fileList) {
+  const dir = document.getElementById("outputDir").value.trim() || ".";
+  for (const f of fileList) {
+    const resp = await fetch(`/api/overlay-upload?name=${encodeURIComponent(f.name)}&dir=${encodeURIComponent(dir)}`, {
+      method: "POST", body: f
+    });
+    const data = await resp.json();
+    if (!resp.ok) { alert(`${f.name} 로드 오류: ${data.error}`); continue; }
+    appendOverlayLayers(data.layers, true);
+  }
+}
+
+async function addOverlayByPath() {
+  const p = document.getElementById("overlayLocalPath").value.trim();
+  if (!p) { alert("파일 경로를 입력하세요."); return; }
+  const resp = await fetch("/api/overlay-path", { method: "POST", body: p });
+  const data = await resp.json();
+  if (!resp.ok) { alert("경로 로드 오류: " + data.error); return; }
+  appendOverlayLayers(data.layers, true);
+}
+
+function openExportOasModal() {
+  if (!overlayLayers.length) { alert("저장할 레이어가 뷰어에 열려있지 않습니다."); return; }
+  document.getElementById("oasModal").classList.remove("hidden");
+}
+function closeOasModal() { document.getElementById("oasModal").classList.add("hidden"); }
+
+async function executeExportOas() {
+  const scope = document.getElementById("oasScope").value;
+  const target = overlayLayers.filter(L => scope === "all" || L.visible);
+  if (!target.length) { alert("선택된 레이어가 없습니다."); return; }
+
+  const ids = target.map(L => L.id).join(",");
+  let fname = document.getElementById("oasFileName").value.trim() || "merged_layout.oas";
+  if (!fname.toLowerCase().endsWith(".oas")) fname += ".oas";
+  const cell = document.getElementById("oasCellName").value.trim() || "TOP";
+  const savePath = document.getElementById("oasSavePath").value.trim();
+
+  const url = `/api/export-oas?ids=${encodeURIComponent(ids)}&name=${encodeURIComponent(fname)}&cell=${encodeURIComponent(cell)}&save_path=${encodeURIComponent(savePath)}`;
+  const resp = await fetch(url, { method: "POST" });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({ error: "Export failed" }));
+    alert("OASIS 저장 오류: " + err.error);
+    return;
+  }
+
+  if (savePath) {
+    const res = await resp.json();
+    alert(`OASIS 저장 완료!\n경로: ${res.path}\n도형 수: ${res.polygons.toLocaleString()}\n파일 크기: ${res.bytes.toLocaleString()} bytes`);
+  } else {
+    const blob = await resp.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = fname;
+    a.click();
+  }
+  closeOasModal();
+}
 
 async function shutdownServer() {
   if (!confirm("GDS2MEBES GUI 서버를 종료할까요?")) return;
@@ -1001,49 +1466,32 @@ async function shutdownServer() {
   document.body.innerHTML = '<div style="padding:40px;text-align:center;"><h2>서버가 종료되었습니다. 이 창을 닫으셔도 됩니다.</h2></div>';
 }
 
-// File inputs & dropzones
-const drop = document.getElementById("gdsDrop");
-drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("dragover"); });
-drop.addEventListener("dragleave", () => drop.classList.remove("dragover"));
-drop.addEventListener("drop", e => {
-  e.preventDefault(); drop.classList.remove("dragover");
-  if (e.dataTransfer.files.length) uploadGdsFile(e.dataTransfer.files[0]);
-});
-document.getElementById("gdsFileInput").addEventListener("change", e => {
-  if (e.target.files.length) uploadGdsFile(e.target.files[0]);
-});
+// Drag & drop hooks
+const gdsDrop = document.getElementById("gdsDrop");
+gdsDrop.addEventListener("dragover", e => { e.preventDefault(); gdsDrop.classList.add("dragover"); });
+gdsDrop.addEventListener("dragleave", () => gdsDrop.classList.remove("dragover"));
+gdsDrop.addEventListener("drop", e => { e.preventDefault(); gdsDrop.classList.remove("dragover"); if (e.dataTransfer.files.length) uploadGdsFile(e.dataTransfer.files[0]); });
+
+const vDrop = document.getElementById("viewerDropArea");
+vDrop.addEventListener("dragover", e => { e.preventDefault(); });
+vDrop.addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files.length) uploadOverlayFiles(e.dataTransfer.files); });
+
+document.getElementById("gdsFileInput").addEventListener("change", e => { if (e.target.files.length) uploadGdsFile(e.target.files[0]); });
+document.getElementById("overlayFileInput").addEventListener("change", e => { if (e.target.files.length) uploadOverlayFiles(e.target.files); e.target.value = ""; });
 document.getElementById("batchFileInput").addEventListener("change", async e => {
   if (!e.target.files.length) return;
-  const text = await e.target.files[0].text();
-  document.getElementById("batchTextarea").value = text;
+  document.getElementById("batchTextarea").value = await e.target.files[0].text();
   await applyTextToTable();
 });
-document.getElementById("viewerMebesInput").addEventListener("change", async e => {
-  if (!e.target.files.length) return;
-  const f = e.target.files[0];
-  const resp = await fetch("/api/view-mebes?name=" + encodeURIComponent(f.name), { method: "POST", body: f });
-  const data = await resp.json();
-  if (!resp.ok) { alert("MEBES 열기 오류: " + data.error); return; }
-  loadMebesIntoViewer(data);
-});
-document.getElementById("viewerJobInput").addEventListener("change", async e => {
-  if (!e.target.files.length) return;
-  const text = await e.target.files[0].text();
-  const dir = document.getElementById("outputDir").value.trim() || ".";
-  const resp = await fetch("/api/view-job?dir=" + encodeURIComponent(dir), { method: "POST", body: text });
-  const data = await resp.json();
-  if (!resp.ok) { alert("Job Deck 열기 오류: " + data.error); return; }
-  loadJobDeckIntoViewer(data);
-});
 
-// Check if launched via --view or --view-job
 (async function init() {
   renderJobs();
   try {
     const resp = await fetch("/api/initial-state");
     const st = await resp.json();
-    if (st.mode === "mebes" && st.data) loadMebesIntoViewer(st.data);
-    else if (st.mode === "job" && st.data) loadJobDeckIntoViewer(st.data);
+    if (st.mode === "overlay" && st.data && st.data.layers) {
+      appendOverlayLayers(st.data.layers, true);
+    }
   } catch (_) {}
 })();
 </script>

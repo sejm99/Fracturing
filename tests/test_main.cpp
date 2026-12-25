@@ -5,6 +5,7 @@
 #include "fracturing/job_deck.hpp"
 #include "fracturing/mebes_reader.hpp"
 #include "fracturing/mebes_writer.hpp"
+#include "fracturing/oasis_io.hpp"
 #include "fracturing/pipeline.hpp"
 #include "fracturing/stripe_slicer.hpp"
 #include "gds_test_writer.hpp"
@@ -365,6 +366,49 @@ void test_mebes_12_2_and_job_deck() {
     }
 }
 
+void test_oasis_roundtrip() {
+    OasisDocument doc;
+    doc.top_cell = "EXPORT_TOP";
+    doc.unit_per_um = 1000.0;
+
+    // 1. Axis-aligned rectangle on layer 1:0 (10 um x 20 um = 200 um^2)
+    Polygon rect;
+    rect.layer = 1;
+    rect.datatype = 0;
+    rect.vertices = {{0.0, 0.0}, {10.0, 0.0}, {10.0, 20.0}, {0.0, 20.0}};
+    doc.polygons.push_back(rect);
+
+    // 2. General slanted trapezoid on layer 2:5 (base 10, top 14, height 5 -> area = 60 um^2)
+    Polygon trap;
+    trap.layer = 2;
+    trap.datatype = 5;
+    trap.vertices = {{5.0, 2.0}, {15.0, 2.0}, {17.0, 7.0}, {3.0, 7.0}};
+    doc.polygons.push_back(trap);
+
+    std::ostringstream oss(std::ios::binary);
+    OasisIO::write_stream(oss, doc);
+    std::string bytes = oss.str();
+
+    expect_true(bytes.size() > 20, "OASIS binary should be non-empty");
+    expect_true(bytes.rfind("%SEMI-OASIS\r\n", 0) == 0, "OASIS magic header must match SEMI P39");
+
+    std::istringstream iss(bytes, std::ios::binary);
+    OasisDocument decoded = OasisIO::read_stream(iss);
+    expect_true(decoded.top_cell == "EXPORT_TOP", "OASIS cell name preserved");
+    expect_near(decoded.unit_per_um, 1000.0, 1e-6, "OASIS unit preserved");
+    expect_true(decoded.polygons.size() == 2, "OASIS polygon count preserved");
+
+    double total_area = 0.0;
+    for (const auto& p : decoded.polygons) total_area += p.area();
+    expect_near(total_area, 260.0, 1e-4, "OASIS roundtrip total area preserved");
+    if (decoded.polygons.size() == 2) {
+        expect_true(decoded.polygons[0].layer == 1 && decoded.polygons[0].datatype == 0,
+                    "OASIS layer 1:0 preserved");
+        expect_true(decoded.polygons[1].layer == 2 && decoded.polygons[1].datatype == 5,
+                    "OASIS layer 2:5 preserved");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -374,6 +418,7 @@ int main() {
     test_end_to_end_gds_to_mebes();
     test_batch_and_scanner();
     test_mebes_12_2_and_job_deck();
+    test_oasis_roundtrip();
 
     if (g_failures == 0) {
         std::cout << "All tests passed!\n";

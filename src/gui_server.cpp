@@ -1,8 +1,11 @@
 #include "fracturing/gui_server.hpp"
 
 #include "fracturing/batch_runner.hpp"
+#include "fracturing/gds_flattener.hpp"
+#include "fracturing/gds_reader.hpp"
 #include "fracturing/job_deck.hpp"
 #include "fracturing/mebes_reader.hpp"
+#include "fracturing/oasis_io.hpp"
 #include "gui_html.hpp"
 
 #include <algorithm>
@@ -267,103 +270,250 @@ std::string mebes_doc_to_json(const MebesDocument& doc) {
     return oss.str();
 }
 
-// Compact viewer payload: header info + flat array of figures
-// Each figure: [type(0=Rect,1=Para,2=Trap), stripe_idx, y_bot, y_top, x_bl, x_br, x_tl, x_tr]
-// Coordinates are pattern-global (stripe y_origin already added to y_bot/y_top).
-std::string mebes_doc_to_viewer_json(const MebesDocument& doc, const std::string& label) {
-    std::ostringstream oss;
-    oss << "{\"label\":\"" << json_escape(label) << "\","
-        << "\"header\":" << mebes_doc_to_json(doc) << ","
-        << "\"figures\":[";
-    bool first = true;
-    constexpr size_t kMaxRenderFigures = 200000;
-    size_t count = 0;
-    bool truncated = false;
+// Unified overlay layer stored in session for lossless OASIS export + fast viewer rendering
+struct SessionLayer {
+    size_t id = 0;
+    std::string name;
+    std::string source_format; // "gds", "oasis", "mebes", "job"
+    int16_t layer = 0;
+    int16_t datatype = 0;
+    double address_unit_um = 0.001;
+    double stripe_height_um = 0.0;
+    uint32_t num_stripes = 0;
+    double origin_x_um = 0.0;
+    double origin_y_um = 0.0;
+    double plate_size_um = 0.0;
+    uint64_t rect_count = 0;
+    uint64_t para_count = 0;
+    uint64_t trap_count = 0;
+    std::string raw_text; // Optional (for Job Deck)
+    std::vector<Polygon> polygons_um; // Full-precision polygons in micrometers
+    std::vector<int> shape_kinds;     // 0=Rect, 1=Para, 2=Trap, 3=Poly
+};
 
-    for (const auto& s : doc.stripes) {
-        const int64_t y0 = s.y_origin;
-        for (const auto& f : s.figures) {
-            if (count >= kMaxRenderFigures) {
-                truncated = true;
-                break;
+std::string session_layers_to_json(const std::vector<SessionLayer*>& layers) {
+    std::ostringstream oss;
+    oss << "{\"layers\":[";
+    for (size_t li = 0; li < layers.size(); ++li) {
+        if (li) oss << ",";
+        const auto& L = *layers[li];
+        BBox2D bb;
+        double total_area = 0.0;
+        for (const auto& p : L.polygons_um) {
+            bb.expand(p.bbox());
+            total_area += p.area();
+        }
+        if (!bb.valid()) {
+            bb.min_x = 0.0; bb.min_y = 0.0; bb.max_x = 0.0; bb.max_y = 0.0;
+        }
+
+        oss << "{"
+            << "\"id\":" << L.id << ","
+            << "\"name\":\"" << json_escape(L.name) << "\","
+            << "\"source_format\":\"" << json_escape(L.source_format) << "\","
+            << "\"layer\":" << L.layer << ","
+            << "\"datatype\":" << L.datatype << ","
+            << "\"address_unit_um\":" << L.address_unit_um << ","
+            << "\"stripe_height_um\":" << L.stripe_height_um << ","
+            << "\"num_stripes\":" << L.num_stripes << ","
+            << "\"origin_um\":[" << L.origin_x_um << "," << L.origin_y_um << "],"
+            << "\"plate_size_um\":" << L.plate_size_um << ","
+            << "\"bbox_um\":[" << bb.min_x << "," << bb.min_y << "," << bb.max_x << "," << bb.max_y << "],"
+            << "\"pattern_area_um2\":" << total_area << ","
+            << "\"total_shapes\":" << L.polygons_um.size() << ","
+            << "\"rectangles\":" << L.rect_count << ","
+            << "\"parallelograms\":" << L.para_count << ","
+            << "\"trapezoids\":" << L.trap_count << ","
+            << "\"raw_text\":\"" << json_escape(L.raw_text) << "\","
+            << "\"shapes\":[";
+
+        constexpr size_t kMaxShapesPerLayer = 120000;
+        size_t limit = std::min(L.polygons_um.size(), kMaxShapesPerLayer);
+        for (size_t i = 0; i < limit; ++i) {
+            if (i) oss << ",";
+            int kind = (i < L.shape_kinds.size()) ? L.shape_kinds[i] : 3;
+            oss << "[" << kind;
+            for (const auto& v : L.polygons_um[i].vertices) {
+                oss << "," << v.x << "," << v.y;
             }
-            if (!first) oss << ",";
-            first = false;
-            int kind = f.is_rectangle() ? 0 : (f.is_parallelogram() ? 1 : 2);
-            oss << "[" << kind << "," << s.stripe_index << ","
-                << (f.y_bot + y0) << "," << (f.y_top + y0) << ","
-                << f.x_bl << "," << f.x_br << "," << f.x_tl << "," << f.x_tr << "]";
-            ++count;
+            oss << "]";
         }
-        if (truncated) break;
-    }
-    oss << "],\"truncated\":" << (truncated ? "true" : "false") << "}";
-    return oss.str();
-}
-
-std::string job_deck_to_viewer_json(const JobDeck& deck) {
-    // Load each unique referenced MEBES file once
-    std::unordered_map<std::string, size_t> pattern_index;
-    std::vector<std::string> pattern_jsons;
-
-    auto ensure_pattern = [&](const std::string& resolved_path, const std::string& name) -> int {
-        if (resolved_path.empty()) return -1;
-        auto it = pattern_index.find(resolved_path);
-        if (it != pattern_index.end()) return static_cast<int>(it->second);
-        try {
-            auto doc = MebesReader::read_file(resolved_path);
-            size_t idx = pattern_jsons.size();
-            pattern_index[resolved_path] = idx;
-            pattern_jsons.push_back(mebes_doc_to_viewer_json(doc, name));
-            return static_cast<int>(idx);
-        } catch (...) {
-            return -1;
-        }
-    };
-
-    std::ostringstream placements_oss;
-    placements_oss << "[";
-    for (size_t i = 0; i < deck.placements.size(); ++i) {
-        if (i) placements_oss << ",";
-        const auto& p = deck.placements[i];
-        int pat_idx = ensure_pattern(p.resolved_path, p.pattern_file);
-        placements_oss << "{"
-                       << "\"pattern_file\":\"" << json_escape(p.pattern_file) << "\","
-                       << "\"resolved_path\":\"" << json_escape(p.resolved_path) << "\","
-                       << "\"loaded\":" << (pat_idx >= 0 ? "true" : "false") << ","
-                       << "\"pattern_index\":" << pat_idx << ","
-                       << "\"x_um\":" << p.x_um << ","
-                       << "\"y_um\":" << p.y_um << ","
-                       << "\"cols\":" << p.cols << ","
-                       << "\"rows\":" << p.rows << ","
-                       << "\"pitch_x_um\":" << p.pitch_x_um << ","
-                       << "\"pitch_y_um\":" << p.pitch_y_um << ","
-                       << "\"angle_deg\":" << p.angle_deg << ","
-                       << "\"mirror_x\":" << (p.mirror_x ? "true" : "false") << ","
-                       << "\"mirror_y\":" << (p.mirror_y ? "true" : "false") << ","
-                       << "\"label\":\"" << json_escape(p.label) << "\","
-                       << "\"valid_mebes_name\":" << (BatchRunner::is_valid_mebes_filename(p.pattern_file) ? "true" : "false")
-                       << "}";
-    }
-    placements_oss << "]";
-
-    std::ostringstream oss;
-    oss << "{"
-        << "\"title\":\"" << json_escape(deck.title) << "\","
-        << "\"directory\":\"" << json_escape(deck.directory) << "\","
-        << "\"plate_size_um\":" << deck.plate_size_um << ","
-        << "\"mode\":" << deck.mode << ","
-        << "\"address_unit_um\":" << deck.address_unit_um << ","
-        << "\"stripe_height\":" << deck.stripe_height << ","
-        << "\"raw_text\":\"" << json_escape(deck.raw_text) << "\","
-        << "\"placements\":" << placements_oss.str() << ","
-        << "\"patterns\":[";
-    for (size_t i = 0; i < pattern_jsons.size(); ++i) {
-        if (i) oss << ",";
-        oss << pattern_jsons[i];
+        oss << "],\"truncated\":" << (L.polygons_um.size() > kMaxShapesPerLayer ? "true" : "false") << "}";
     }
     oss << "]}";
     return oss.str();
+}
+
+std::vector<SessionLayer*> append_mebes_layers(std::vector<SessionLayer>& store,
+                                               const MebesDocument& doc,
+                                               const std::string& label,
+                                               double extra_ox_um = 0.0,
+                                               double extra_oy_um = 0.0,
+                                               bool use_header_origin = true,
+                                               int16_t override_layer = 1) {
+    SessionLayer L;
+    L.id = store.size();
+    L.name = label + " [MEBES]";
+    L.source_format = "mebes";
+    L.layer = override_layer;
+    L.datatype = 0;
+    const double au = doc.header.address_unit_um() > 0.0 ? doc.header.address_unit_um() : 0.001;
+    L.address_unit_um = au;
+    L.stripe_height_um = static_cast<double>(doc.header.stripe_height) * au;
+    L.num_stripes = doc.header.num_stripes;
+    L.origin_x_um = (use_header_origin ? static_cast<double>(doc.header.origin_x) * au : 0.0) + extra_ox_um;
+    L.origin_y_um = (use_header_origin ? static_cast<double>(doc.header.origin_y) * au : 0.0) + extra_oy_um;
+    L.rect_count = doc.stats.rectangles;
+    L.para_count = doc.stats.parallelograms;
+    L.trap_count = doc.stats.trapezoids;
+
+    for (const auto& s : doc.stripes) {
+        double sy_um = static_cast<double>(s.y_origin) * au;
+        for (const auto& f : s.figures) {
+            double yb = L.origin_y_um + sy_um + static_cast<double>(f.y_bot) * au;
+            double yt = L.origin_y_um + sy_um + static_cast<double>(f.y_top) * au;
+            double xbl = L.origin_x_um + static_cast<double>(f.x_bl) * au;
+            double xbr = L.origin_x_um + static_cast<double>(f.x_br) * au;
+            double xtl = L.origin_x_um + static_cast<double>(f.x_tl) * au;
+            double xtr = L.origin_x_um + static_cast<double>(f.x_tr) * au;
+
+            Polygon poly;
+            poly.layer = L.layer;
+            poly.datatype = L.datatype;
+            poly.vertices = {{xbl, yb}, {xbr, yb}, {xtr, yt}, {xtl, yt}};
+            L.polygons_um.push_back(std::move(poly));
+            int kind = f.is_rectangle() ? 0 : (f.is_parallelogram() ? 1 : 2);
+            L.shape_kinds.push_back(kind);
+        }
+    }
+    store.push_back(std::move(L));
+    return {&store.back()};
+}
+
+std::vector<SessionLayer*> append_polygons_by_layer(std::vector<SessionLayer>& store,
+                                                    const std::vector<Polygon>& polys,
+                                                    const std::string& label,
+                                                    const std::string& format_tag,
+                                                    double dbu_um) {
+    std::map<std::pair<int16_t, int16_t>, std::vector<Polygon>> grouped;
+    for (const auto& p : polys) {
+        grouped[{p.layer, p.datatype}].push_back(p);
+    }
+
+    size_t start_idx = store.size();
+    for (auto& [key, plist] : grouped) {
+        SessionLayer L;
+        L.id = store.size();
+        L.name = label + " L" + std::to_string(key.first) + ":" + std::to_string(key.second) +
+                 " [" + format_tag + "]";
+        L.source_format = format_tag;
+        L.layer = key.first;
+        L.datatype = key.second;
+        L.address_unit_um = dbu_um;
+        L.polygons_um = std::move(plist);
+        L.shape_kinds.assign(L.polygons_um.size(), 3);
+        store.push_back(std::move(L));
+    }
+    std::vector<SessionLayer*> out;
+    for (size_t i = start_idx; i < store.size(); ++i) out.push_back(&store[i]);
+    return out;
+}
+
+std::vector<SessionLayer*> append_job_deck_layers(std::vector<SessionLayer>& store,
+                                                  const JobDeck& deck) {
+    size_t start_idx = store.size();
+    for (size_t idx = 0; idx < deck.placements.size(); ++idx) {
+        const auto& pl = deck.placements[idx];
+        SessionLayer L;
+        L.id = store.size();
+        L.name = pl.pattern_file + (pl.label.empty() ? "" : (" (" + pl.label + ")")) + " [JOB]";
+        L.source_format = "job";
+        L.layer = static_cast<int16_t>(idx + 1);
+        L.datatype = 0;
+        L.address_unit_um = deck.address_unit_um;
+        L.plate_size_um = deck.plate_size_um;
+        if (idx == 0) L.raw_text = deck.raw_text;
+
+        if (!pl.resolved_path.empty()) {
+            try {
+                auto doc = MebesReader::read_file(pl.resolved_path);
+                const double au = doc.header.address_unit_um() > 0.0 ? doc.header.address_unit_um() : 0.001;
+                L.address_unit_um = au;
+                L.stripe_height_um = static_cast<double>(doc.header.stripe_height) * au;
+                L.num_stripes = doc.header.num_stripes;
+                L.origin_x_um = pl.x_um;
+                L.origin_y_um = pl.y_um;
+                for (int r = 0; r < std::max(1, pl.rows); ++r) {
+                    for (int c = 0; c < std::max(1, pl.cols); ++c) {
+                        double ox = pl.x_um + c * pl.pitch_x_um;
+                        double oy = pl.y_um + r * pl.pitch_y_um;
+                        for (const auto& s : doc.stripes) {
+                            double sy_um = static_cast<double>(s.y_origin) * au;
+                            for (const auto& f : s.figures) {
+                                double yb = oy + sy_um + static_cast<double>(f.y_bot) * au;
+                                double yt = oy + sy_um + static_cast<double>(f.y_top) * au;
+                                double xbl = ox + static_cast<double>(f.x_bl) * au;
+                                double xbr = ox + static_cast<double>(f.x_br) * au;
+                                double xtl = ox + static_cast<double>(f.x_tl) * au;
+                                double xtr = ox + static_cast<double>(f.x_tr) * au;
+                                Polygon poly;
+                                poly.layer = L.layer;
+                                poly.datatype = L.datatype;
+                                poly.vertices = {{xbl, yb}, {xbr, yb}, {xtr, yt}, {xtl, yt}};
+                                L.polygons_um.push_back(std::move(poly));
+                                int kind = f.is_rectangle() ? 0 : (f.is_parallelogram() ? 1 : 2);
+                                L.shape_kinds.push_back(kind);
+                                if (kind == 0) L.rect_count++;
+                                else if (kind == 1) L.para_count++;
+                                else L.trap_count++;
+                            }
+                        }
+                    }
+                }
+            } catch (...) {
+                // Keep empty placeholder layer if file cannot be read
+            }
+        }
+        store.push_back(std::move(L));
+    }
+    std::vector<SessionLayer*> out;
+    for (size_t i = start_idx; i < store.size(); ++i) out.push_back(&store[i]);
+    return out;
+}
+
+std::string detect_format_by_name(const std::string& filename) {
+    std::string ext = std::filesystem::path(filename).extension().string();
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (ext == ".gds" || ext == ".gds2" || ext == ".gdsii") return "gds";
+    if (ext == ".oas" || ext == ".oasis") return "oasis";
+    if (ext == ".jb" || ext == ".job" || ext == ".jdb") return "job";
+    return "mebes";
+}
+
+std::vector<SessionLayer*> load_any_file_to_session(std::vector<SessionLayer>& store,
+                                                    const std::string& path,
+                                                    const std::string& display_name,
+                                                    const std::string& format_hint) {
+    std::string fmt = format_hint.empty() ? detect_format_by_name(display_name) : format_hint;
+    if (fmt == "gds") {
+        GdsLibrary lib = GdsReader::read_file(path);
+        double dbu_um = lib.dbu_in_meters > 0.0 ? lib.dbu_in_meters * 1e6 : 0.001;
+        FlattenOptions fo;
+        fo.coordinate_scale = dbu_um; // Flatten directly to micrometers
+        auto polys = GdsFlattener::flatten(lib, fo);
+        return append_polygons_by_layer(store, polys, display_name, "gds", dbu_um);
+    }
+    if (fmt == "oasis") {
+        auto doc = OasisIO::read_file(path);
+        double dbu_um = doc.unit_per_um > 0.0 ? (1.0 / doc.unit_per_um) : 0.001;
+        return append_polygons_by_layer(store, doc.polygons, display_name, "oasis", dbu_um);
+    }
+    if (fmt == "job") {
+        auto deck = JobDeckParser::parse_file(path);
+        return append_job_deck_layers(store, deck);
+    }
+    auto doc = MebesReader::read_file(path);
+    return append_mebes_layers(store, doc, display_name);
 }
 
 void open_url_in_browser(const std::string& url) {
@@ -420,6 +570,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
     std::filesystem::create_directories(session_dir);
 
     std::vector<std::string> download_files;
+    std::vector<SessionLayer> session_layers;
     std::string url = "http://127.0.0.1:" + std::to_string(bound_port);
 
     std::cout << "==============================================\n"
@@ -532,6 +683,90 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 oss << "],\"job_deck_path\":\"" << json_escape(jb_path.string()) << "\","
                     << "\"job_deck_text\":\"" << json_escape(jb_text) << "\"}";
                 send_response(client, 200, "OK", "application/json", oss.str());
+            } else if (req.method == "POST" && req.path == "/api/overlay-upload") {
+                std::string fname = sanitize_filename(get_query_param(req.query, "name"));
+                std::string fmt = get_query_param(req.query, "fmt");
+                std::string dir = get_query_param(req.query, "dir");
+                auto dest = session_dir / ("ov_" + std::to_string(session_layers.size()) + "_" + fname);
+                {
+                    std::ofstream ofs(dest, std::ios::binary | std::ios::trunc);
+                    ofs.write(req.body.data(), static_cast<std::streamsize>(req.body.size()));
+                }
+                std::vector<SessionLayer*> added;
+                if (fmt == "job" || detect_format_by_name(fname) == "job") {
+                    auto deck = JobDeckParser::parse_text(req.body, dir.empty() ? "." : dir);
+                    added = append_job_deck_layers(session_layers, deck);
+                } else {
+                    added = load_any_file_to_session(session_layers, dest.string(), fname, fmt);
+                }
+                send_response(client, 200, "OK", "application/json", session_layers_to_json(added));
+            } else if (req.method == "POST" && req.path == "/api/overlay-path") {
+                std::string fmt = get_query_param(req.query, "fmt");
+                std::string fpath = req.body;
+                while (!fpath.empty() &&
+                       (fpath.back() == '\r' || fpath.back() == '\n' || fpath.back() == ' ')) {
+                    fpath.pop_back();
+                }
+                std::string fname = std::filesystem::path(fpath).filename().string();
+                auto added = load_any_file_to_session(session_layers, fpath, fname, fmt);
+                send_response(client, 200, "OK", "application/json", session_layers_to_json(added));
+            } else if (req.method == "GET" && req.path == "/api/overlay-result") {
+                size_t id = static_cast<size_t>(std::stoull(get_query_param(req.query, "id")));
+                if (id >= download_files.size()) {
+                    send_response(client, 404, "Not Found", "application/json", "{\"error\":\"Not found\"}");
+                } else {
+                    std::string fpath = download_files[id];
+                    std::string fname = std::filesystem::path(fpath).filename().string();
+                    auto added = load_any_file_to_session(session_layers, fpath, fname, "mebes");
+                    send_response(client, 200, "OK", "application/json", session_layers_to_json(added));
+                }
+            } else if (req.method == "POST" && req.path == "/api/export-oas") {
+                // Query: ids=0,1,2 & name=output.oas & cell=TOP & save_path=(optional local path)
+                std::string ids_str = get_query_param(req.query, "ids");
+                std::string out_name = sanitize_filename(get_query_param(req.query, "name"));
+                if (out_name.empty() || out_name == "uploaded.gds") out_name = "exported.oas";
+                if (std::filesystem::path(out_name).extension() != ".oas") out_name += ".oas";
+                std::string cell_name = get_query_param(req.query, "cell");
+                if (cell_name.empty()) cell_name = "TOP";
+                std::string save_path = get_query_param(req.query, "save_path");
+
+                OasisDocument oas;
+                oas.top_cell = cell_name;
+                oas.unit_per_um = 1000.0; // 1 nm resolution
+
+                std::istringstream iss(ids_str);
+                std::string tok;
+                int16_t fallback_layer = 1;
+                while (std::getline(iss, tok, ',')) {
+                    if (tok.empty()) continue;
+                    size_t lid = static_cast<size_t>(std::stoull(tok));
+                    if (lid >= session_layers.size()) continue;
+                    const auto& L = session_layers[lid];
+                    int16_t use_layer = (L.layer > 0) ? L.layer : fallback_layer++;
+                    for (auto p : L.polygons_um) {
+                        p.layer = use_layer;
+                        p.datatype = L.datatype;
+                        oas.polygons.push_back(std::move(p));
+                    }
+                }
+
+                std::ostringstream oas_stream(std::ios::binary);
+                OasisIO::write_stream(oas_stream, oas);
+                std::string bytes = oas_stream.str();
+
+                if (!save_path.empty()) {
+                    std::filesystem::path sp(save_path);
+                    if (sp.has_parent_path()) std::filesystem::create_directories(sp.parent_path());
+                    std::ofstream ofs(sp, std::ios::binary | std::ios::trunc);
+                    ofs.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+                    send_response(client, 200, "OK", "application/json",
+                                  "{\"saved\":true,\"path\":\"" + json_escape(sp.string()) +
+                                  "\",\"bytes\":" + std::to_string(bytes.size()) +
+                                  ",\"polygons\":" + std::to_string(oas.polygons.size()) + "}");
+                } else {
+                    send_response(client, 200, "OK", "application/octet-stream", bytes,
+                                  "Content-Disposition: attachment; filename=\"" + out_name + "\"\r\n");
+                }
             } else if (req.method == "GET" && req.path == "/api/download") {
                 size_t id = static_cast<size_t>(std::stoull(get_query_param(req.query, "id")));
                 if (id >= download_files.size()) {
@@ -553,61 +788,20 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     auto doc = MebesReader::read_file(download_files[id]);
                     send_response(client, 200, "OK", "application/json", mebes_doc_to_json(doc));
                 }
-            } else if (req.method == "GET" && req.path == "/api/view") {
-                size_t id = static_cast<size_t>(std::stoull(get_query_param(req.query, "id")));
-                if (id >= download_files.size()) {
-                    send_response(client, 404, "Not Found", "application/json", "{\"error\":\"Not found\"}");
-                } else {
-                    auto doc = MebesReader::read_file(download_files[id]);
-                    std::string fname = std::filesystem::path(download_files[id]).filename().string();
-                    send_response(client, 200, "OK", "application/json",
-                                  mebes_doc_to_viewer_json(doc, fname));
-                }
-            } else if (req.method == "POST" && req.path == "/api/view-mebes") {
-                std::string fname = sanitize_filename(get_query_param(req.query, "name"));
-                std::istringstream iss(req.body, std::ios::binary);
-                auto doc = MebesReader::read_stream(iss);
-                send_response(client, 200, "OK", "application/json",
-                              mebes_doc_to_viewer_json(doc, fname));
-            } else if (req.method == "POST" && req.path == "/api/view-path") {
-                std::string mpath = req.body;
-                while (!mpath.empty() &&
-                       (mpath.back() == '\r' || mpath.back() == '\n' || mpath.back() == ' ')) {
-                    mpath.pop_back();
-                }
-                auto doc = MebesReader::read_file(mpath);
-                std::string fname = std::filesystem::path(mpath).filename().string();
-                send_response(client, 200, "OK", "application/json",
-                              mebes_doc_to_viewer_json(doc, fname));
-            } else if (req.method == "POST" && req.path == "/api/view-job") {
-                std::string base_dir = get_query_param(req.query, "dir");
-                auto deck = JobDeckParser::parse_text(req.body, base_dir.empty() ? "." : base_dir);
-                send_response(client, 200, "OK", "application/json", job_deck_to_viewer_json(deck));
-            } else if (req.method == "POST" && req.path == "/api/view-job-path") {
-                std::string jpath = req.body;
-                while (!jpath.empty() &&
-                       (jpath.back() == '\r' || jpath.back() == '\n' || jpath.back() == ' ')) {
-                    jpath.pop_back();
-                }
-                auto deck = JobDeckParser::parse_file(jpath);
-                send_response(client, 200, "OK", "application/json", job_deck_to_viewer_json(deck));
             } else if (req.method == "GET" && req.path == "/api/initial-state") {
                 if (!opts.initial_job_deck_path.empty()) {
-                    auto deck = JobDeckParser::parse_file(opts.initial_job_deck_path);
+                    std::string fname = std::filesystem::path(opts.initial_job_deck_path).filename().string();
+                    auto added = load_any_file_to_session(session_layers, opts.initial_job_deck_path, fname, "job");
                     send_response(client, 200, "OK", "application/json",
-                                  "{\"mode\":\"job\",\"data\":" + job_deck_to_viewer_json(deck) + "}");
+                                  "{\"mode\":\"overlay\",\"data\":" + session_layers_to_json(added) + "}");
                 } else if (!opts.initial_mebes_path.empty()) {
-                    auto doc = MebesReader::read_file(opts.initial_mebes_path);
                     std::string fname = std::filesystem::path(opts.initial_mebes_path).filename().string();
+                    auto added = load_any_file_to_session(session_layers, opts.initial_mebes_path, fname, "");
                     send_response(client, 200, "OK", "application/json",
-                                  "{\"mode\":\"mebes\",\"data\":" + mebes_doc_to_viewer_json(doc, fname) + "}");
+                                  "{\"mode\":\"overlay\",\"data\":" + session_layers_to_json(added) + "}");
                 } else {
                     send_response(client, 200, "OK", "application/json", "{\"mode\":\"none\"}");
                 }
-            } else if (req.method == "POST" && req.path == "/api/inspect-mebes") {
-                std::istringstream iss(req.body, std::ios::binary);
-                auto doc = MebesReader::read_stream(iss);
-                send_response(client, 200, "OK", "application/json", mebes_doc_to_json(doc));
             } else if (req.method == "POST" && req.path == "/api/shutdown") {
                 send_response(client, 200, "OK", "application/json", "{\"ok\":true}");
                 running = false;

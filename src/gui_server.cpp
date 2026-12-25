@@ -1,6 +1,7 @@
 #include "fracturing/gui_server.hpp"
 
 #include "fracturing/batch_runner.hpp"
+#include "fracturing/job_deck.hpp"
 #include "fracturing/mebes_reader.hpp"
 #include "gui_html.hpp"
 
@@ -266,6 +267,105 @@ std::string mebes_doc_to_json(const MebesDocument& doc) {
     return oss.str();
 }
 
+// Compact viewer payload: header info + flat array of figures
+// Each figure: [type(0=Rect,1=Para,2=Trap), stripe_idx, y_bot, y_top, x_bl, x_br, x_tl, x_tr]
+// Coordinates are pattern-global (stripe y_origin already added to y_bot/y_top).
+std::string mebes_doc_to_viewer_json(const MebesDocument& doc, const std::string& label) {
+    std::ostringstream oss;
+    oss << "{\"label\":\"" << json_escape(label) << "\","
+        << "\"header\":" << mebes_doc_to_json(doc) << ","
+        << "\"figures\":[";
+    bool first = true;
+    constexpr size_t kMaxRenderFigures = 200000;
+    size_t count = 0;
+    bool truncated = false;
+
+    for (const auto& s : doc.stripes) {
+        const int64_t y0 = s.y_origin;
+        for (const auto& f : s.figures) {
+            if (count >= kMaxRenderFigures) {
+                truncated = true;
+                break;
+            }
+            if (!first) oss << ",";
+            first = false;
+            int kind = f.is_rectangle() ? 0 : (f.is_parallelogram() ? 1 : 2);
+            oss << "[" << kind << "," << s.stripe_index << ","
+                << (f.y_bot + y0) << "," << (f.y_top + y0) << ","
+                << f.x_bl << "," << f.x_br << "," << f.x_tl << "," << f.x_tr << "]";
+            ++count;
+        }
+        if (truncated) break;
+    }
+    oss << "],\"truncated\":" << (truncated ? "true" : "false") << "}";
+    return oss.str();
+}
+
+std::string job_deck_to_viewer_json(const JobDeck& deck) {
+    // Load each unique referenced MEBES file once
+    std::unordered_map<std::string, size_t> pattern_index;
+    std::vector<std::string> pattern_jsons;
+
+    auto ensure_pattern = [&](const std::string& resolved_path, const std::string& name) -> int {
+        if (resolved_path.empty()) return -1;
+        auto it = pattern_index.find(resolved_path);
+        if (it != pattern_index.end()) return static_cast<int>(it->second);
+        try {
+            auto doc = MebesReader::read_file(resolved_path);
+            size_t idx = pattern_jsons.size();
+            pattern_index[resolved_path] = idx;
+            pattern_jsons.push_back(mebes_doc_to_viewer_json(doc, name));
+            return static_cast<int>(idx);
+        } catch (...) {
+            return -1;
+        }
+    };
+
+    std::ostringstream placements_oss;
+    placements_oss << "[";
+    for (size_t i = 0; i < deck.placements.size(); ++i) {
+        if (i) placements_oss << ",";
+        const auto& p = deck.placements[i];
+        int pat_idx = ensure_pattern(p.resolved_path, p.pattern_file);
+        placements_oss << "{"
+                       << "\"pattern_file\":\"" << json_escape(p.pattern_file) << "\","
+                       << "\"resolved_path\":\"" << json_escape(p.resolved_path) << "\","
+                       << "\"loaded\":" << (pat_idx >= 0 ? "true" : "false") << ","
+                       << "\"pattern_index\":" << pat_idx << ","
+                       << "\"x_um\":" << p.x_um << ","
+                       << "\"y_um\":" << p.y_um << ","
+                       << "\"cols\":" << p.cols << ","
+                       << "\"rows\":" << p.rows << ","
+                       << "\"pitch_x_um\":" << p.pitch_x_um << ","
+                       << "\"pitch_y_um\":" << p.pitch_y_um << ","
+                       << "\"angle_deg\":" << p.angle_deg << ","
+                       << "\"mirror_x\":" << (p.mirror_x ? "true" : "false") << ","
+                       << "\"mirror_y\":" << (p.mirror_y ? "true" : "false") << ","
+                       << "\"label\":\"" << json_escape(p.label) << "\","
+                       << "\"valid_mebes_name\":" << (BatchRunner::is_valid_mebes_filename(p.pattern_file) ? "true" : "false")
+                       << "}";
+    }
+    placements_oss << "]";
+
+    std::ostringstream oss;
+    oss << "{"
+        << "\"title\":\"" << json_escape(deck.title) << "\","
+        << "\"directory\":\"" << json_escape(deck.directory) << "\","
+        << "\"plate_size_um\":" << deck.plate_size_um << ","
+        << "\"mode\":" << deck.mode << ","
+        << "\"address_unit_um\":" << deck.address_unit_um << ","
+        << "\"stripe_height\":" << deck.stripe_height << ","
+        << "\"raw_text\":\"" << json_escape(deck.raw_text) << "\","
+        << "\"placements\":" << placements_oss.str() << ","
+        << "\"patterns\":[";
+    for (size_t i = 0; i < pattern_jsons.size(); ++i) {
+        if (i) oss << ",";
+        oss << pattern_jsons[i];
+    }
+    oss << "]}";
+    return oss.str();
+}
+
 void open_url_in_browser(const std::string& url) {
 #ifdef _WIN32
     std::string cmd = "start \"\" \"" + url + "\"";
@@ -417,10 +517,20 @@ int GuiServer::run(const GuiServerOptions& opts) {
                         << "\"parallelograms\":" << st.parallelograms << ","
                         << "\"trapezoids\":" << st.trapezoids << ","
                         << "\"stripes\":" << h.num_stripes << ","
-                        << "\"bytes\":" << (static_cast<uint64_t>(h.total_sectors) * kMebesSectorBytes)
+                        << "\"bytes\":" << (static_cast<uint64_t>(h.total_sectors) * kMebesSectorBytes) << ","
+                        << "\"valid_mebes_name\":" << (BatchRunner::is_valid_mebes_filename(r.job.output_filename) ? "true" : "false")
                         << "}";
                 }
-                oss << "]}";
+                std::string jb_text = JobDeckParser::generate_from_batch(
+                    cfg.top_cell.empty() ? "MASK_JOB" : cfg.top_cell, results, cfg.output_dir);
+                std::filesystem::path jb_path =
+                    std::filesystem::path(cfg.output_dir.empty() ? "." : cfg.output_dir) / "mask_job.jb";
+                {
+                    std::ofstream jfs(jb_path, std::ios::trunc);
+                    jfs << jb_text;
+                }
+                oss << "],\"job_deck_path\":\"" << json_escape(jb_path.string()) << "\","
+                    << "\"job_deck_text\":\"" << json_escape(jb_text) << "\"}";
                 send_response(client, 200, "OK", "application/json", oss.str());
             } else if (req.method == "GET" && req.path == "/api/download") {
                 size_t id = static_cast<size_t>(std::stoull(get_query_param(req.query, "id")));
@@ -442,6 +552,57 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 } else {
                     auto doc = MebesReader::read_file(download_files[id]);
                     send_response(client, 200, "OK", "application/json", mebes_doc_to_json(doc));
+                }
+            } else if (req.method == "GET" && req.path == "/api/view") {
+                size_t id = static_cast<size_t>(std::stoull(get_query_param(req.query, "id")));
+                if (id >= download_files.size()) {
+                    send_response(client, 404, "Not Found", "application/json", "{\"error\":\"Not found\"}");
+                } else {
+                    auto doc = MebesReader::read_file(download_files[id]);
+                    std::string fname = std::filesystem::path(download_files[id]).filename().string();
+                    send_response(client, 200, "OK", "application/json",
+                                  mebes_doc_to_viewer_json(doc, fname));
+                }
+            } else if (req.method == "POST" && req.path == "/api/view-mebes") {
+                std::string fname = sanitize_filename(get_query_param(req.query, "name"));
+                std::istringstream iss(req.body, std::ios::binary);
+                auto doc = MebesReader::read_stream(iss);
+                send_response(client, 200, "OK", "application/json",
+                              mebes_doc_to_viewer_json(doc, fname));
+            } else if (req.method == "POST" && req.path == "/api/view-path") {
+                std::string mpath = req.body;
+                while (!mpath.empty() &&
+                       (mpath.back() == '\r' || mpath.back() == '\n' || mpath.back() == ' ')) {
+                    mpath.pop_back();
+                }
+                auto doc = MebesReader::read_file(mpath);
+                std::string fname = std::filesystem::path(mpath).filename().string();
+                send_response(client, 200, "OK", "application/json",
+                              mebes_doc_to_viewer_json(doc, fname));
+            } else if (req.method == "POST" && req.path == "/api/view-job") {
+                std::string base_dir = get_query_param(req.query, "dir");
+                auto deck = JobDeckParser::parse_text(req.body, base_dir.empty() ? "." : base_dir);
+                send_response(client, 200, "OK", "application/json", job_deck_to_viewer_json(deck));
+            } else if (req.method == "POST" && req.path == "/api/view-job-path") {
+                std::string jpath = req.body;
+                while (!jpath.empty() &&
+                       (jpath.back() == '\r' || jpath.back() == '\n' || jpath.back() == ' ')) {
+                    jpath.pop_back();
+                }
+                auto deck = JobDeckParser::parse_file(jpath);
+                send_response(client, 200, "OK", "application/json", job_deck_to_viewer_json(deck));
+            } else if (req.method == "GET" && req.path == "/api/initial-state") {
+                if (!opts.initial_job_deck_path.empty()) {
+                    auto deck = JobDeckParser::parse_file(opts.initial_job_deck_path);
+                    send_response(client, 200, "OK", "application/json",
+                                  "{\"mode\":\"job\",\"data\":" + job_deck_to_viewer_json(deck) + "}");
+                } else if (!opts.initial_mebes_path.empty()) {
+                    auto doc = MebesReader::read_file(opts.initial_mebes_path);
+                    std::string fname = std::filesystem::path(opts.initial_mebes_path).filename().string();
+                    send_response(client, 200, "OK", "application/json",
+                                  "{\"mode\":\"mebes\",\"data\":" + mebes_doc_to_viewer_json(doc, fname) + "}");
+                } else {
+                    send_response(client, 200, "OK", "application/json", "{\"mode\":\"none\"}");
                 }
             } else if (req.method == "POST" && req.path == "/api/inspect-mebes") {
                 std::istringstream iss(req.body, std::ios::binary);

@@ -17,6 +17,7 @@ add_library(fracturing_lib STATIC
     src/mebes_reader.cpp
     src/pipeline.cpp
     src/batch_runner.cpp
+    src/job_deck.cpp
     src/gui_server.cpp
 )
 

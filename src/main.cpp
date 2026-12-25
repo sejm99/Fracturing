@@ -17,13 +17,14 @@ void print_usage(const char* prog) {
         << "Usage:\n"
         << "  GUI Mode    : " << prog << " [--gui] [--port 8765] [--no-browser]\n"
         << "                (Launching with no arguments automatically opens the GUI!)\n"
+        << "  MEBES Viewer: " << prog << " --view <file.00> [--port 8765]\n"
         << "  Batch Mode  : " << prog << " --batch <batch.txt> [-i <override.gds>] [--out-dir <dir>]\n"
         << "  Scan GDS    : " << prog << " --scan <input.gds> [--gen-batch <batch.txt>]\n"
-        << "  Single Mode : " << prog << " -i <input.gds> -o <output.mebes> [options]\n"
-        << "  Inspect     : " << prog << " --inspect <file.mebes> [--dump-figures]\n\n"
+        << "  Single Mode : " << prog << " -i <input.gds> -o <MASK_L01.00> [options]\n"
+        << "  Inspect     : " << prog << " --inspect <file.00> [--dump-figures]\n\n"
         << "Options:\n"
         << "  -i, --input <path>      Input GDSII file path\n"
-        << "  -o, --output <path>     Output MEBES file path (user-defined filename)\n"
+        << "  -o, --output <path>     Output MEBES file path (recommended 12.2 format, e.g. METAL1.00)\n"
         << "  -t, --top <cell>        Top cell name (default: auto-detect)\n"
         << "  -l, --layer <L[:DT]>    Layer filter, repeatable (e.g. -l 1:0 -l 2 or -l 1:0+2:0)\n"
         << "  -m, --mode <4|5>        MEBES format mode (default: 5)\n"
@@ -36,6 +37,7 @@ void print_usage(const char* prog) {
         << "      --scan <path>       Scan GDS file to list cells and layers\n"
         << "      --gen-batch <path>  Generate a starter batch.txt from --scan\n"
         << "      --gui               Launch browser-based GUI studio\n"
+        << "      --view <path>       Open a MEBES file directly in the interactive GUI viewer\n"
         << "      --port <num>        Port for GUI server (default: 8765)\n"
         << "      --no-browser        Do not auto-open browser when starting GUI\n"
         << "      --inspect <path>    Inspect an existing MEBES file\n"
@@ -192,6 +194,12 @@ int main(int argc, char** argv) {
                 print_usage(argv[0]);
                 return 0;
             } else if (arg == "--gui") {
+                launch_gui = true;
+            } else if (arg == "--view") {
+                gui_opts.initial_mebes_path = need_value(arg);
+                launch_gui = true;
+            } else if (arg == "--view-job") {
+                gui_opts.initial_job_deck_path = need_value(arg);
                 launch_gui = true;
             } else if (arg == "--port") {
                 gui_opts.port = static_cast<uint16_t>(std::stoul(need_value(arg)));

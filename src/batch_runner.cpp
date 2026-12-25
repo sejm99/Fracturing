@@ -253,6 +253,50 @@ std::string BatchRunner::to_batch_text(const BatchConfig& cfg) {
     return oss.str();
 }
 
+bool BatchRunner::is_valid_mebes_filename(const std::string& filename) {
+    std::string fname = std::filesystem::path(filename).filename().string();
+    auto dot = fname.rfind('.');
+    if (dot == std::string::npos) return false;
+    std::string stem = fname.substr(0, dot);
+    std::string ext = fname.substr(dot + 1);
+    if (stem.empty() || stem.size() > 12) return false;
+    if (ext.size() != 2) return false;
+
+    auto is_ok_char = [](unsigned char c) {
+        return std::isalnum(c) || c == '_' || c == '-';
+    };
+    for (unsigned char c : stem) {
+        if (!is_ok_char(c)) return false;
+    }
+    for (unsigned char c : ext) {
+        if (!std::isalnum(c)) return false;
+    }
+    return true;
+}
+
+std::string BatchRunner::format_mebes_filename(const std::string& base_name,
+                                               const std::string& ext2) {
+    std::string clean;
+    clean.reserve(12);
+    for (unsigned char c : base_name) {
+        if (std::isalnum(c) || c == '_' || c == '-') {
+            clean.push_back(static_cast<char>(std::toupper(c)));
+            if (clean.size() == 12) break;
+        }
+    }
+    if (clean.empty()) clean = "PATTERN";
+
+    std::string ext;
+    for (unsigned char c : ext2) {
+        if (std::isalnum(c)) {
+            ext.push_back(static_cast<char>(std::toupper(c)));
+            if (ext.size() == 2) break;
+        }
+    }
+    while (ext.size() < 2) ext.insert(ext.begin(), '0');
+    return clean + "." + ext;
+}
+
 BatchConfig BatchRunner::generate_default_batch(const std::string& gds_path,
                                                 const GdsScanResult& scan,
                                                 const std::string& output_dir) {
@@ -266,16 +310,31 @@ BatchConfig BatchRunner::generate_default_batch(const std::string& gds_path,
     }
     cfg.default_address_unit_um = scan.dbu_um;
 
-    std::string stem = std::filesystem::path(gds_path).stem().string();
-    if (stem.empty()) stem = "mask";
+    std::string raw_stem = std::filesystem::path(gds_path).stem().string();
+    std::string prefix;
+    for (unsigned char c : raw_stem) {
+        if (std::isalnum(c)) {
+            prefix.push_back(static_cast<char>(std::toupper(c)));
+            if (prefix.size() == 5) break;
+        }
+    }
+    if (prefix.empty()) prefix = "MASK";
 
-    for (const auto& ls : scan.layers) {
+    for (size_t i = 0; i < scan.layers.size(); ++i) {
+        const auto& ls = scan.layers[i];
         BatchJob job;
         job.layer_spec = std::to_string(ls.layer) + ":" + std::to_string(ls.datatype);
         job.layers = {LayerFilter{ls.layer, ls.datatype}};
-        job.output_filename = stem + "_L" + std::to_string(ls.layer) + "_" +
-                              std::to_string(ls.datatype) + ".mebes";
-        job.pattern_name = "L" + std::to_string(ls.layer) + "_" + std::to_string(ls.datatype);
+
+        // MEBES 12.2 format: up to 12-char name + 2-char extension (e.g. "MASK_L01_00.01")
+        char ext_buf[8];
+        std::snprintf(ext_buf, sizeof(ext_buf), "%02zu", (i + 1) % 100);
+        std::string base = prefix + "_L" + std::to_string(ls.layer) + "_" + std::to_string(ls.datatype);
+        if (base.size() > 12) {
+            base = "L" + std::to_string(ls.layer) + "_D" + std::to_string(ls.datatype);
+        }
+        job.output_filename = format_mebes_filename(base, ext_buf);
+        job.pattern_name = job.output_filename.substr(0, job.output_filename.rfind('.'));
         cfg.jobs.push_back(std::move(job));
     }
     return cfg;

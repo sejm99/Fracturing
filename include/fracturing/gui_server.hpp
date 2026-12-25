@@ -9,6 +9,8 @@ struct GuiServerOptions {
     uint16_t port = 8765;
     bool open_browser = true;
     std::string initial_gds_path;
+    std::string initial_mebes_path;
+    std::string initial_job_deck_path;
 };
 
 class GuiServer {

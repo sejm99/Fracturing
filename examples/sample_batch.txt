@@ -1,5 +1,5 @@
-# GDSII to MEBES Batch Configuration Example
-# 형식: 레이어[:데이터타입][+레이어2:DT2], 출력파일명 [, 패턴이름] [, Mode] [, AU(um)] [, StripeHeight]
+# GDSII to MEBES Batch Configuration Example (MEBES 12.2 Naming)
+# 형식: 레이어[:데이터타입][+레이어2:DT2], 출력파일명(최대12자.2자) [, 패턴이름] [, Mode] [, AU(um)] [, StripeHeight]
 
 input = design.gds
 output_dir = ./mebes_out
@@ -9,9 +9,9 @@ au = 0.001
 stripe = 1024
 merge = true
 
-# 레이어별 변환 작업 목록 (MEBES 출력 파일명과 패턴 이름을 자유롭게 지정)
-1:0,       mask_metal1.mebes,     METAL1
-2:0,       mask_via1.mebes,       VIA1
-3:0,       mask_metal2.mebes,     METAL2
-1:0+2:0,   mask_m1_v1_merged.mebes, M1_V1
-10:*,      mask_poly_fine.mebes,  POLY, 5, 0.0005, 512
+# 레이어별 변환 작업 목록 (MEBES 표준 12.2 파일명 규칙: 최대 12자 이름 + 2자 확장자)
+1:0,       MASK_M1_L01.01,   MASK_M1_L01
+2:0,       MASK_V1_L02.02,   MASK_V1_L02
+3:0,       MASK_M2_L03.03,   MASK_M2_L03
+1:0+2:0,   MASK_M1V1.04,     MASK_M1V1
+10:*,      MASK_POLY.05,     MASK_POLY, 5, 0.0005, 512

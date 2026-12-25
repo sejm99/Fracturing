@@ -2,6 +2,7 @@
 #include "fracturing/fracturer.hpp"
 #include "fracturing/gds_flattener.hpp"
 #include "fracturing/gds_reader.hpp"
+#include "fracturing/job_deck.hpp"
 #include "fracturing/mebes_reader.hpp"
 #include "fracturing/mebes_writer.hpp"
 #include "fracturing/pipeline.hpp"
@@ -326,6 +327,44 @@ void test_batch_and_scanner() {
     std::filesystem::remove_all(tmp_dir);
 }
 
+void test_mebes_12_2_and_job_deck() {
+    // 1. Validate MEBES 12.2 naming rule
+    expect_true(BatchRunner::is_valid_mebes_filename("METAL1_L01.00"), "Valid 12.2 filename");
+    expect_true(BatchRunner::is_valid_mebes_filename("ABCDEFGHIJKL.01"), "Exact 12.2 boundary");
+    expect_true(!BatchRunner::is_valid_mebes_filename("ABCDEFGHIJKLM.01"), "13-char base should fail");
+    expect_true(!BatchRunner::is_valid_mebes_filename("METAL1.mebes"), "5-char ext should fail");
+    expect_true(!BatchRunner::is_valid_mebes_filename("METAL1.1"), "1-char ext should fail");
+
+    std::string formatted = BatchRunner::format_mebes_filename("very_long_metal_layer_name", "01");
+    expect_true(BatchRunner::is_valid_mebes_filename(formatted), "Formatted name must satisfy 12.2");
+    expect_true(formatted == "VERY_LONG_ME.01", "Formatted name should truncate to 12 chars + .01");
+
+    // 2. Parse Job Deck (.jb) text
+    const std::string jb_text =
+        "# Sample MEBES Job Deck\n"
+        "TITLE TEST_RETICLE\n"
+        "PLATESIZE 6\n"
+        "MODE 5\n"
+        "ADDRESS 0.001\n"
+        "ROW 1\n"
+        "  PATTERN MASK_M1.01 (100.5, 200.0) LABEL METAL1\n"
+        "  ARRAY   MASK_V1.02 0 0 2 3 1000 1500\n"
+        "ENDROW\n";
+
+    JobDeck deck = JobDeckParser::parse_text(jb_text, ".");
+    expect_true(deck.title == "TEST_RETICLE", "Job Deck title parsed");
+    expect_near(deck.plate_size_um, 152400.0, 1e-3, "6-inch plate size = 152400 um");
+    expect_true(deck.placements.size() == 2, "Job Deck should parse 2 placements");
+    if (deck.placements.size() == 2) {
+        expect_true(deck.placements[0].pattern_file == "MASK_M1.01", "First pattern file");
+        expect_near(deck.placements[0].x_um, 100.5, 1e-6, "First pattern X");
+        expect_near(deck.placements[0].y_um, 200.0, 1e-6, "First pattern Y");
+        expect_true(deck.placements[1].cols == 2 && deck.placements[1].rows == 3, "Array 2x3");
+        expect_near(deck.placements[1].pitch_x_um, 1000.0, 1e-6, "Array pitch X");
+        expect_near(deck.placements[1].pitch_y_um, 1500.0, 1e-6, "Array pitch Y");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -334,6 +373,7 @@ int main() {
     test_stripe_slicing();
     test_end_to_end_gds_to_mebes();
     test_batch_and_scanner();
+    test_mebes_12_2_and_job_deck();
 
     if (g_failures == 0) {
         std::cout << "All tests passed!\n";

@@ -74,10 +74,17 @@ public:
     // Serializes a BatchConfig back to human-readable batch text
     static std::string to_batch_text(const BatchConfig& cfg);
 
-    // Generates a starter batch config from a scanned GDS file
+    // Generates a starter batch config from a scanned GDS file (using 12.2 MEBES filenames)
     static BatchConfig generate_default_batch(const std::string& gds_path,
                                               const GdsScanResult& scan,
                                               const std::string& output_dir = "./mebes_out");
+
+    // Validates MEBES 12.2 naming rule: base name 1..12 chars, extension exactly 2 chars
+    static bool is_valid_mebes_filename(const std::string& filename);
+
+    // Formats any base name + 2-char extension into a valid MEBES 12.2 filename (e.g. "MASK_L01_00.01")
+    static std::string format_mebes_filename(const std::string& base_name,
+                                             const std::string& ext2 = "00");
 
     // Executes all jobs in a BatchConfig sequentially
     static std::vector<BatchJobResult> run(const BatchConfig& cfg);

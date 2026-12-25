@@ -1,3 +1,4 @@
+#include "fracturing/batch_runner.hpp"
 #include "fracturing/fracturer.hpp"
 #include "fracturing/gds_flattener.hpp"
 #include "fracturing/gds_reader.hpp"
@@ -247,6 +248,84 @@ void test_end_to_end_gds_to_mebes() {
     std::filesystem::remove_all(tmp_dir);
 }
 
+void test_batch_and_scanner() {
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "fracturing_batch_test";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+
+    const std::string gds_path = (tmp_dir / "multi_layer.gds").string();
+    const std::string out_dir = (tmp_dir / "out").string();
+
+    {
+        std::ofstream ofs(gds_path, std::ios::binary | std::ios::trunc);
+        GdsTestWriter w(ofs);
+        w.write_header(600);
+        w.write_bgnlib();
+        w.write_libname("MULTILIB");
+        w.write_units(1e-3, 1e-9);
+
+        w.write_bgnstr();
+        w.write_strname("CHIP_TOP");
+        // Layer 1:0 -> 100 x 200 = 20000
+        w.write_boundary(1, 0, {{0, 0}, {100, 0}, {100, 200}, {0, 200}, {0, 0}});
+        // Layer 2:0 -> 300 x 100 = 30000
+        w.write_boundary(2, 0, {{500, 0}, {800, 0}, {800, 100}, {500, 100}, {500, 0}});
+        // Layer 10:5 -> 50 x 50 = 2500
+        w.write_boundary(10, 5, {{0, 500}, {50, 500}, {50, 550}, {0, 550}, {0, 500}});
+        w.write_endstr();
+
+        w.write_endlib();
+    }
+
+    // 1. Scan GDS layers
+    auto scan = BatchRunner::scan_gds(gds_path);
+    expect_true(scan.library_name == "MULTILIB", "Scanned library name should be MULTILIB");
+    expect_true(scan.top_cells.size() == 1 && scan.top_cells[0] == "CHIP_TOP",
+                "Scanned top cell should be CHIP_TOP");
+    expect_true(scan.layers.size() == 3, "Should detect 3 distinct (layer, datatype) pairs");
+
+    // 2. Parse batch text with user-defined MEBES output names and multi-layer merge
+    std::ostringstream batch_txt;
+    batch_txt << "# Sample multi-layer batch\n"
+              << "input = " << gds_path << "\n"
+              << "output_dir = " << out_dir << "\n"
+              << "mode = 5\n"
+              << "au = 0.001\n"
+              << "stripe = 1024\n\n"
+              << "1:0, custom_metal1.mebes, METAL1\n"
+              << "2:0, custom_via1.mebes, VIA1, 4\n"
+              << "1:0+2:0, combined_m1_v1.mebes, COMBINED\n"
+              << "10:5, poly_special.mebes, POLY_S\n";
+
+    auto cfg = BatchRunner::parse_batch_text(batch_txt.str());
+    expect_true(cfg.jobs.size() == 4, "Batch text should parse 4 jobs");
+
+    auto results = BatchRunner::run(cfg);
+    expect_true(results.size() == 4, "Batch runner should return 4 results");
+    for (const auto& r : results) {
+        expect_true(r.success, "Batch job should succeed: " + r.job.output_filename + " (" + r.error_message + ")");
+        expect_true(std::filesystem::exists(r.resolved_output_path),
+                    "Output MEBES file must exist: " + r.resolved_output_path);
+    }
+
+    // Verify user-defined names, modes, and areas
+    auto doc_m1 = MebesReader::read_file((std::filesystem::path(out_dir) / "custom_metal1.mebes").string());
+    expect_true(doc_m1.header.pattern_name == "METAL1", "Pattern name should match user definition");
+    expect_near(doc_m1.total_area_au2(), 20000.0, 1e-6, "Layer 1:0 area");
+
+    auto doc_v1 = MebesReader::read_file((std::filesystem::path(out_dir) / "custom_via1.mebes").string());
+    expect_true(doc_v1.header.mode == MebesMode::Mode4, "Per-job Mode 4 override should apply");
+    expect_near(doc_v1.total_area_au2(), 30000.0, 1e-6, "Layer 2:0 area");
+
+    auto doc_comb = MebesReader::read_file((std::filesystem::path(out_dir) / "combined_m1_v1.mebes").string());
+    expect_near(doc_comb.total_area_au2(), 50000.0, 1e-6, "Combined 1:0+2:0 area");
+
+    auto doc_poly = MebesReader::read_file((std::filesystem::path(out_dir) / "poly_special.mebes").string());
+    expect_near(doc_poly.total_area_au2(), 2500.0, 1e-6, "Layer 10:5 area");
+
+    std::filesystem::remove_all(tmp_dir);
+}
+
 } // namespace
 
 int main() {
@@ -254,6 +333,7 @@ int main() {
     test_fracturer_shapes();
     test_stripe_slicing();
     test_end_to_end_gds_to_mebes();
+    test_batch_and_scanner();
 
     if (g_failures == 0) {
         std::cout << "All tests passed!\n";

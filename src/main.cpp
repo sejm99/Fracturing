@@ -1,7 +1,10 @@
+#include "fracturing/batch_runner.hpp"
+#include "fracturing/gui_server.hpp"
 #include "fracturing/mebes_reader.hpp"
 #include "fracturing/pipeline.hpp"
 
 #include <cstdlib>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -10,38 +13,34 @@ namespace {
 
 void print_usage(const char* prog) {
     std::cout
-        << "gds2mebes - GDSII to MEBES (Mode 4/5) Fracturing Tool\n\n"
+        << "gds2mebes - GDSII to MEBES (Mode 4/5) Fracturing Tool (CLI + Batch + GUI)\n\n"
         << "Usage:\n"
-        << "  Convert: " << prog << " -i <input.gds> -o <output.mebes> [options]\n"
-        << "  Inspect: " << prog << " --inspect <file.mebes> [--dump-figures]\n\n"
+        << "  GUI Mode    : " << prog << " [--gui] [--port 8765] [--no-browser]\n"
+        << "                (Launching with no arguments automatically opens the GUI!)\n"
+        << "  Batch Mode  : " << prog << " --batch <batch.txt> [-i <override.gds>] [--out-dir <dir>]\n"
+        << "  Scan GDS    : " << prog << " --scan <input.gds> [--gen-batch <batch.txt>]\n"
+        << "  Single Mode : " << prog << " -i <input.gds> -o <output.mebes> [options]\n"
+        << "  Inspect     : " << prog << " --inspect <file.mebes> [--dump-figures]\n\n"
         << "Options:\n"
         << "  -i, --input <path>      Input GDSII file path\n"
-        << "  -o, --output <path>     Output MEBES file path\n"
+        << "  -o, --output <path>     Output MEBES file path (user-defined filename)\n"
         << "  -t, --top <cell>        Top cell name (default: auto-detect)\n"
-        << "  -l, --layer <L[:DT]>    Layer filter, repeatable (e.g. -l 1:0 -l 2)\n"
+        << "  -l, --layer <L[:DT]>    Layer filter, repeatable (e.g. -l 1:0 -l 2 or -l 1:0+2:0)\n"
         << "  -m, --mode <4|5>        MEBES format mode (default: 5)\n"
         << "  -a, --au <um>           Address unit in micrometers (default: 0.001 = 1 nm)\n"
         << "  -s, --stripe <au>       Stripe height in AU (default: 1024)\n"
         << "  -n, --name <pattern>    Pattern name stored in MEBES header\n"
         << "      --no-merge          Disable vertical trapezoid coalescing\n"
+        << "  -b, --batch <path>      Run multi-layer fracturing from a batch text file\n"
+        << "      --out-dir <dir>     Override output directory for batch mode\n"
+        << "      --scan <path>       Scan GDS file to list cells and layers\n"
+        << "      --gen-batch <path>  Generate a starter batch.txt from --scan\n"
+        << "      --gui               Launch browser-based GUI studio\n"
+        << "      --port <num>        Port for GUI server (default: 8765)\n"
+        << "      --no-browser        Do not auto-open browser when starting GUI\n"
         << "      --inspect <path>    Inspect an existing MEBES file\n"
         << "      --dump-figures      Print decoded figures when using --inspect\n"
         << "  -h, --help              Show this help message\n";
-}
-
-fracturing::LayerFilter parse_layer_spec(const std::string& spec) {
-    fracturing::LayerFilter f;
-    auto colon = spec.find(':');
-    if (colon == std::string::npos) {
-        f.layer = static_cast<int16_t>(std::stoi(spec));
-    } else {
-        f.layer = static_cast<int16_t>(std::stoi(spec.substr(0, colon)));
-        std::string dt_str = spec.substr(colon + 1);
-        if (!dt_str.empty() && dt_str != "*") {
-            f.datatype = static_cast<int16_t>(std::stoi(dt_str));
-        }
-    }
-    return f;
 }
 
 int run_inspect(const std::string& path, bool dump_figures) {
@@ -86,18 +85,99 @@ int run_inspect(const std::string& path, bool dump_figures) {
     return 0;
 }
 
+int run_scan(const std::string& gds_path, const std::string& gen_batch_path,
+             const std::string& out_dir) {
+    auto scan = fracturing::BatchRunner::scan_gds(gds_path);
+    std::cout << "=== GDSII File Scan ===\n"
+              << "File         : " << gds_path << "\n"
+              << "Library      : " << scan.library_name << "\n"
+              << "DBU          : " << scan.dbu_um << " um\n"
+              << "Top Cells    : ";
+    for (size_t i = 0; i < scan.top_cells.size(); ++i) {
+        if (i) std::cout << ", ";
+        std::cout << scan.top_cells[i];
+    }
+    std::cout << "\nAll Cells    : " << scan.all_cells.size() << "\n"
+              << "Layers Found : " << scan.layers.size() << "\n";
+    for (const auto& l : scan.layers) {
+        std::cout << "  - Layer " << l.layer << ":" << l.datatype
+                  << " (elements=" << l.total_elements()
+                  << ": boundary=" << l.boundary_count
+                  << ", path=" << l.path_count
+                  << ", box=" << l.box_count << ")\n";
+    }
+
+    if (!gen_batch_path.empty()) {
+        auto cfg = fracturing::BatchRunner::generate_default_batch(
+            gds_path, scan, out_dir.empty() ? "./mebes_out" : out_dir);
+        std::ofstream ofs(gen_batch_path, std::ios::trunc);
+        if (!ofs) {
+            throw std::runtime_error("Failed to write batch file: " + gen_batch_path);
+        }
+        ofs << fracturing::BatchRunner::to_batch_text(cfg);
+        std::cout << "\nGenerated batch file: " << gen_batch_path << "\n";
+    }
+    return 0;
+}
+
+int run_batch(const std::string& batch_path,
+              const std::string& override_gds,
+              const std::string& override_out_dir) {
+    auto cfg = fracturing::BatchRunner::parse_batch_file(batch_path);
+    if (!override_gds.empty()) cfg.input_gds_path = override_gds;
+    if (!override_out_dir.empty()) cfg.output_dir = override_out_dir;
+
+    std::cout << "=== Batch Fracturing Start ===\n"
+              << "Batch File : " << batch_path << "\n"
+              << "Input GDS  : " << cfg.input_gds_path << "\n"
+              << "Output Dir : " << cfg.output_dir << "\n"
+              << "Total Jobs : " << cfg.jobs.size() << "\n\n";
+
+    auto results = fracturing::BatchRunner::run(cfg);
+    size_t ok_count = 0;
+    for (size_t i = 0; i < results.size(); ++i) {
+        const auto& r = results[i];
+        std::cout << "[" << (i + 1) << "/" << results.size() << "] Layer " << r.job.layer_spec
+                  << " -> " << r.resolved_output_path << " : ";
+        if (r.success) {
+            ++ok_count;
+            const auto& h = r.report.mebes.header;
+            const auto& st = r.report.mebes.stats;
+            std::cout << "OK (figures=" << h.total_figures
+                      << " [R:" << st.rectangles << "/P:" << st.parallelograms
+                      << "/T:" << st.trapezoids << "], stripes=" << h.num_stripes
+                      << ", bytes=" << (static_cast<uint64_t>(h.total_sectors) *
+                                        fracturing::kMebesSectorBytes)
+                      << ")\n";
+        } else {
+            std::cout << "FAILED (" << r.error_message << ")\n";
+        }
+    }
+
+    std::cout << "\n=== Batch Complete: " << ok_count << "/" << results.size()
+              << " succeeded ===\n";
+    return (ok_count == results.size()) ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
+        // Launching with no arguments opens the beginner-friendly GUI automatically!
         if (argc < 2) {
-            print_usage(argv[0]);
-            return 1;
+            fracturing::GuiServerOptions gui_opts;
+            return fracturing::GuiServer::run(gui_opts);
         }
 
         fracturing::ConversionConfig cfg;
+        fracturing::GuiServerOptions gui_opts;
+        bool launch_gui = false;
         std::string inspect_path;
         bool dump_figures = false;
+        std::string batch_path;
+        std::string override_out_dir;
+        std::string scan_path;
+        std::string gen_batch_path;
 
         for (int i = 1; i < argc; ++i) {
             std::string arg = argv[i];
@@ -111,6 +191,20 @@ int main(int argc, char** argv) {
             if (arg == "-h" || arg == "--help") {
                 print_usage(argv[0]);
                 return 0;
+            } else if (arg == "--gui") {
+                launch_gui = true;
+            } else if (arg == "--port") {
+                gui_opts.port = static_cast<uint16_t>(std::stoul(need_value(arg)));
+            } else if (arg == "--no-browser") {
+                gui_opts.open_browser = false;
+            } else if (arg == "-b" || arg == "--batch") {
+                batch_path = need_value(arg);
+            } else if (arg == "--out-dir") {
+                override_out_dir = need_value(arg);
+            } else if (arg == "--scan") {
+                scan_path = need_value(arg);
+            } else if (arg == "--gen-batch") {
+                gen_batch_path = need_value(arg);
             } else if (arg == "-i" || arg == "--input") {
                 cfg.input_gds_path = need_value(arg);
             } else if (arg == "-o" || arg == "--output") {
@@ -118,7 +212,8 @@ int main(int argc, char** argv) {
             } else if (arg == "-t" || arg == "--top") {
                 cfg.top_cell = need_value(arg);
             } else if (arg == "-l" || arg == "--layer") {
-                cfg.layers.push_back(parse_layer_spec(need_value(arg)));
+                auto parsed = fracturing::BatchRunner::parse_layer_list(need_value(arg));
+                cfg.layers.insert(cfg.layers.end(), parsed.begin(), parsed.end());
             } else if (arg == "-m" || arg == "--mode") {
                 int m = std::stoi(need_value(arg));
                 if (m == 4) cfg.mode = fracturing::MebesMode::Mode4;
@@ -141,12 +236,21 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (launch_gui) {
+            return fracturing::GuiServer::run(gui_opts);
+        }
         if (!inspect_path.empty()) {
             return run_inspect(inspect_path, dump_figures);
         }
+        if (!scan_path.empty()) {
+            return run_scan(scan_path, gen_batch_path, override_out_dir);
+        }
+        if (!batch_path.empty()) {
+            return run_batch(batch_path, cfg.input_gds_path, override_out_dir);
+        }
 
         if (cfg.input_gds_path.empty() || cfg.output_mebes_path.empty()) {
-            std::cerr << "Error: Both -i/--input and -o/--output are required.\n\n";
+            std::cerr << "Error: Both -i/--input and -o/--output are required for single mode.\n\n";
             print_usage(argv[0]);
             return 1;
         }

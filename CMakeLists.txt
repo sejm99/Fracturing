@@ -16,7 +16,13 @@ add_library(fracturing_lib STATIC
     src/mebes_writer.cpp
     src/mebes_reader.cpp
     src/pipeline.cpp
+    src/batch_runner.cpp
+    src/gui_server.cpp
 )
+
+if(WIN32)
+    target_link_libraries(fracturing_lib PUBLIC ws2_32)
+endif()
 
 target_include_directories(fracturing_lib
     PUBLIC

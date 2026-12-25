@@ -392,14 +392,32 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
           <h3>
             <span>칩 면적 &amp; 패턴 덴시티</span>
             <div class="row" style="gap:4px;">
-              <select id="densityGridN" style="padding:2px 5px;font-size:11px;" onchange="recalcDensity(); renderCanvas();">
-                <option value="8">8×8</option>
-                <option value="16" selected>16×16</option>
-                <option value="32">32×32</option>
+              <select id="densityGridN" style="padding:2px 5px;font-size:11px;" onchange="onDensityModeChange()">
+                <option value="8">8×8 등분</option>
+                <option value="16" selected>16×16 등분</option>
+                <option value="32">32×32 등분</option>
+                <option value="um">크기 (µm)</option>
               </select>
               <button class="primary small" onclick="exportDensityReportTxt()">리포트 (.txt)</button>
             </div>
           </h3>
+          <div id="densityUmRow" style="display:none;margin-bottom:8px;padding:6px 8px;background:#0d1322;border:1px solid var(--border);border-radius:6px;">
+            <div class="row" style="gap:4px;align-items:center;font-size:11px;">
+              <span class="muted">윈도우</span>
+              <input id="densityWinW" type="number" step="any" min="0.01" value="100" style="width:58px;padding:2px 4px;font-size:11px;" onchange="recalcDensity(); renderCanvas();" title="윈도우 가로 크기 (µm)" />
+              <span class="muted">×</span>
+              <input id="densityWinH" type="number" step="any" min="0.01" value="100" style="width:58px;padding:2px 4px;font-size:11px;" onchange="recalcDensity(); renderCanvas();" title="윈도우 세로 크기 (µm)" />
+              <span class="muted">µm</span>
+              <button class="small" style="padding:2px 6px;font-size:10px;margin-left:auto;" onclick="recalcDensity(); renderCanvas();">적용</button>
+            </div>
+            <div class="row" style="gap:4px;margin-top:5px;">
+              <button class="small" style="padding:1px 5px;font-size:10px;" onclick="setDensityWindowUm(10)">10µm</button>
+              <button class="small" style="padding:1px 5px;font-size:10px;" onclick="setDensityWindowUm(50)">50µm</button>
+              <button class="small" style="padding:1px 5px;font-size:10px;" onclick="setDensityWindowUm(100)">100µm</button>
+              <button class="small" style="padding:1px 5px;font-size:10px;" onclick="setDensityWindowUm(500)">500µm</button>
+              <button class="small" style="padding:1px 5px;font-size:10px;" onclick="setDensityWindowUm(1000)">1mm</button>
+            </div>
+          </div>
           <div id="densityStats" class="muted">열린 레이어가 없습니다.</div>
         </div>
 
@@ -500,8 +518,8 @@ stripe = 1024
     <section class="card">
       <div class="card-title"><span>4. 칩 면적 · 덴시티 리포트(.txt) 및 OASIS(.oas) 저장</span></div>
       <ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
-        <li><b>칩 면적 &amp; 덴시티:</b> 활성 레이어 기준으로 Chip Size, Chip Area(µm²/mm²), Pattern Area, Global Density(%)를 자동 계산하며, <b>덴시티 히트맵</b> 체크 시 8×8 / 16×16 / 32×32 로컬 덴시티를 색상으로 표시합니다.</li>
-        <li><b>덴시티 텍스트 리포트 출력:</b> 우측 패널의 <b>"리포트 (.txt)"</b> 버튼을 클릭하면 전체 요약, 레이어별 면적/밀도, Min/Max/Avg/StdDev 및 타일 매트릭스가 담긴 <code>density_report.txt</code>를 다운로드합니다.</li>
+        <li><b>칩 면적 &amp; 덴시티:</b> 활성 레이어 기준으로 Chip Size, Chip Area(µm²/mm²), Pattern Area, Global Density(%)를 자동 계산하며, <b>덴시티 히트맵</b> 체크 시 <code>8×8 / 16×16 / 32×32 등분</code> 또는 <b><code>크기 (µm)</code> 고정 윈도우</b>(예: 10×10, 50×50, 100×100 µm) 단위로 로컬 덴시티를 색상으로 표시합니다.</li>
+        <li><b>덴시티 텍스트 리포트 출력:</b> 우측 패널의 <b>"리포트 (.txt)"</b> 버튼을 클릭하면 선택한 등분 또는 µm 윈도우 기준으로 전체 요약, 레이어별 면적/밀도, Min/Max/Avg/StdDev(좌표 포함) 및 타일 매트릭스가 담긴 <code>density_report.txt</code>를 다운로드합니다.</li>
         <li><b>다른 이름으로 저장 (<code>.oas</code>):</b> 뷰어 상단의 <b>"다른 이름으로 저장 (.oas)"</b> 버튼을 누르면 현재 뷰어에 열린 GDS / MEBES / Job Deck / OASIS 레이어들을 표준 SEMI P39 <code>.oas</code> 파일로 다운로드하거나 로컬 PC 경로에 직접 저장할 수 있습니다.</li>
       </ul>
     </section>
@@ -521,8 +539,9 @@ gds2mebes --batch batch.txt
 gds2mebes --view ./mebes_out/MASK_M1_L01.01
 gds2mebes --view-job ./mebes_out/mask_job.jb
 
-# 덴시티 텍스트 리포트 CLI 출력 (GDS / OASIS / MEBES 지원)
-gds2mebes --density design.gds --density-out density_report.txt --grid 16</pre>
+# 덴시티 텍스트 리포트 CLI 출력 (등분 또는 µm 고정 윈도우)
+gds2mebes --density design.gds --density-out density_report.txt --grid 16
+gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre>
     </section>
   </div>
 </main>
@@ -1213,6 +1232,20 @@ function renderLayerSidebar() {
 }
 
 // ==================== CHIP AREA & PATTERN DENSITY ====================
+function onDensityModeChange() {
+  const mode = document.getElementById("densityGridN").value;
+  document.getElementById("densityUmRow").style.display = (mode === "um") ? "block" : "none";
+  recalcDensity();
+  renderCanvas();
+}
+
+function setDensityWindowUm(val) {
+  document.getElementById("densityWinW").value = val;
+  document.getElementById("densityWinH").value = val;
+  recalcDensity();
+  renderCanvas();
+}
+
 function recalcDensity() {
   const el = document.getElementById("densityStats");
   const bb = getCombinedBBox();
@@ -1233,12 +1266,30 @@ function recalcDensity() {
   }
   const globalDensity = chipArea > 0 ? Math.min(100, (patArea / chipArea) * 100.0) : 0;
 
-  // Compute NxN local density grid (bbox overlap approximation per shape)
-  const N = parseInt(document.getElementById("densityGridN").value || "16", 10);
-  const cellW = Math.max(1e-9, chipW / N);
-  const cellH = Math.max(1e-9, chipH / N);
-  const cellArea = cellW * cellH;
-  const cells = new Float64Array(N * N);
+  // Compute local density grid: either NxN division or fixed µm window
+  const mode = document.getElementById("densityGridN").value || "16";
+  let cols = 16, rows = 16, cellW = 1, cellH = 1, capped = false;
+  if (mode === "um") {
+    let winW = parseFloat(document.getElementById("densityWinW").value);
+    let winH = parseFloat(document.getElementById("densityWinH").value);
+    if (!isFinite(winW) || winW <= 0) winW = 100;
+    if (!isFinite(winH) || winH <= 0) winH = winW;
+    let reqCols = Math.max(1, Math.ceil(chipW / winW));
+    let reqRows = Math.max(1, Math.ceil(chipH / winH));
+    if (reqCols > 256) { reqCols = 256; winW = Math.max(1e-9, chipW / reqCols); capped = true; }
+    if (reqRows > 256) { reqRows = 256; winH = Math.max(1e-9, chipH / reqRows); capped = true; }
+    cols = reqCols;
+    rows = reqRows;
+    cellW = Math.max(1e-9, winW);
+    cellH = Math.max(1e-9, winH);
+  } else {
+    const N = parseInt(mode, 10) || 16;
+    cols = N;
+    rows = N;
+    cellW = Math.max(1e-9, chipW / N);
+    cellH = Math.max(1e-9, chipH / N);
+  }
+  const cells = new Float64Array(cols * rows);
 
   for (const L of overlayLayers) {
     if (!L.visible) continue;
@@ -1259,37 +1310,50 @@ function recalcDensity() {
       const fillRatio = Math.min(1.0, polyArea / bbArea);
 
       const c0 = Math.max(0, Math.floor((sx0 - bb.minX) / cellW));
-      const c1 = Math.min(N - 1, Math.floor((sx1 - bb.minX) / cellW));
+      const c1 = Math.min(cols - 1, Math.floor((sx1 - bb.minX) / cellW));
       const r0 = Math.max(0, Math.floor((sy0 - bb.minY) / cellH));
-      const r1 = Math.min(N - 1, Math.floor((sy1 - bb.minY) / cellH));
+      const r1 = Math.min(rows - 1, Math.floor((sy1 - bb.minY) / cellH));
       for (let r = r0; r <= r1; ++r) {
-        const cy0 = bb.minY + r * cellH, cy1 = cy0 + cellH;
+        const cy0 = bb.minY + r * cellH, cy1 = Math.min(bb.maxY, cy0 + cellH);
         const oy = Math.max(0, Math.min(sy1, cy1) - Math.max(sy0, cy0));
         if (oy <= 0) continue;
         for (let c = c0; c <= c1; ++c) {
-          const cx0 = bb.minX + c * cellW, cx1 = cx0 + cellW;
+          const cx0 = bb.minX + c * cellW, cx1 = Math.min(bb.maxX, cx0 + cellW);
           const ox = Math.max(0, Math.min(sx1, cx1) - Math.max(sx0, cx0));
-          if (ox > 0) cells[r * N + c] += ox * oy * fillRatio;
+          if (ox > 0) cells[r * cols + c] += ox * oy * fillRatio;
         }
       }
     }
   }
   let minD = 100, maxD = 0, sumD = 0;
-  for (let i = 0; i < N * N; ++i) {
-    const pct = Math.min(100, (cells[i] / cellArea) * 100.0);
-    cells[i] = pct;
-    if (pct < minD) minD = pct;
-    if (pct > maxD) maxD = pct;
-    sumD += pct;
+  for (let r = 0; r < rows; ++r) {
+    const cy0 = bb.minY + r * cellH, cy1 = Math.min(bb.maxY, cy0 + cellH);
+    const tileH = Math.max(1e-9, cy1 - cy0);
+    for (let c = 0; c < cols; ++c) {
+      const cx0 = bb.minX + c * cellW, cx1 = Math.min(bb.maxX, cx0 + cellW);
+      const tileW = Math.max(1e-9, cx1 - cx0);
+      const idx = r * cols + c;
+      const pct = Math.min(100, (cells[idx] / (tileW * tileH)) * 100.0);
+      cells[idx] = pct;
+      if (pct < minD) minD = pct;
+      if (pct > maxD) maxD = pct;
+      sumD += pct;
+    }
   }
-  densityGrid = { cols: N, rows: N, minX: bb.minX, minY: bb.minY, cellW, cellH, cells, minPct: minD, maxPct: maxD, avgPct: sumD / (N * N) };
+  densityGrid = {
+    cols, rows, minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY,
+    cellW, cellH, cells, minPct: minD, maxPct: maxD, avgPct: sumD / (cols * rows)
+  };
 
+  const cellDesc = `${cellW.toFixed(2)}×${cellH.toFixed(2)} µm`;
+  const gridLabel = `${cols}×${rows}${capped ? " 제한" : ""}`;
   el.innerHTML = `
     <div class="kv"><span>Chip Size</span><b>${chipW.toFixed(3)} × ${chipH.toFixed(3)} µm</b></div>
     <div class="kv"><span>Chip Area</span><b>${chipArea.toFixed(2)} µm² (${(chipArea * 1e-6).toFixed(6)} mm²)</b></div>
     <div class="kv"><span>Pattern Area</span><b>${patArea.toFixed(2)} µm²</b></div>
     <div class="kv"><span>Global Density</span><b style="color:var(--accent);">${globalDensity.toFixed(2)} %</b></div>
-    <div class="kv"><span>Local Density (16×16)</span><b>Min ${minD.toFixed(1)}% / Max ${maxD.toFixed(1)}%</b></div>
+    <div class="kv"><span>Tile (${gridLabel})</span><b>${cellDesc}</b></div>
+    <div class="kv"><span>Local Density</span><b>Min ${minD.toFixed(1)}% / Max ${maxD.toFixed(1)}%</b></div>
     <div class="kv"><span>Active Shapes</span><b>${totalShapes.toLocaleString()}</b></div>`;
 }
 
@@ -1302,15 +1366,24 @@ async function exportDensityReportTxt() {
   const active = overlayLayers.filter(L => L.visible);
   if (!active.length) { alert("덴시티를 출력할 활성 레이어가 없습니다."); return; }
   const ids = active.map(L => L.id).join(",");
-  const gridN = document.getElementById("densityGridN").value || "16";
-  const resp = await fetch(`/api/export-density?ids=${encodeURIComponent(ids)}&grid=${gridN}&name=density_report.txt`, {
-    method: "POST"
-  });
+  const mode = document.getElementById("densityGridN").value || "16";
+  let url = `/api/export-density?ids=${encodeURIComponent(ids)}`;
+  let fname = "density_report.txt";
+  if (mode === "um") {
+    const winW = parseFloat(document.getElementById("densityWinW").value) || 100;
+    const winH = parseFloat(document.getElementById("densityWinH").value) || winW;
+    url += `&win_w=${encodeURIComponent(winW)}&win_h=${encodeURIComponent(winH)}`;
+    fname = `density_${winW}x${winH}um.txt`;
+  } else {
+    url += `&grid=${encodeURIComponent(mode)}`;
+  }
+  url += `&name=${encodeURIComponent(fname)}`;
+  const resp = await fetch(url, { method: "POST" });
   if (!resp.ok) { alert("덴시티 리포트 생성 오류"); return; }
   const blob = await resp.blob();
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "density_report.txt";
+  a.download = fname;
   a.click();
 }
 
@@ -1582,7 +1655,7 @@ function renderCanvas() {
     }
   }
 
-  // Local Density Heatmap Overlay (16x16)
+  // Local Density Heatmap Overlay (grid division or fixed µm window)
   if (document.getElementById("optDensityMap").checked && densityGrid) {
     const g = densityGrid;
     ctx.save();
@@ -1590,8 +1663,10 @@ function renderCanvas() {
       for (let c = 0; c < g.cols; ++c) {
         const pct = g.cells[r * g.cols + c];
         const x0 = g.minX + c * g.cellW, y0 = g.minY + r * g.cellH;
+        const x1 = (g.maxX !== undefined) ? Math.min(g.maxX, x0 + g.cellW) : (x0 + g.cellW);
+        const y1 = (g.maxY !== undefined) ? Math.min(g.maxY, y0 + g.cellH) : (y0 + g.cellH);
         const [sx0, sy1] = worldToScreen(x0, y0);
-        const [sx1, sy0] = worldToScreen(x0 + g.cellW, y0 + g.cellH);
+        const [sx1, sy0] = worldToScreen(x1, y1);
         // Hue 220 (blue=0%) -> 0 (red=100%)
         const hue = Math.max(0, 220 - (pct / 100.0) * 220);
         ctx.fillStyle = `hsla(${hue}, 85%, 50%, 0.30)`;

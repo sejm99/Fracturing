@@ -27,7 +27,7 @@ void print_usage(const char* prog) {
         << "                (Launching with no arguments automatically opens the GUI!)\n"
         << "  MEBES Viewer: " << prog << " --view <file.00> [--port 8765]\n"
         << "  Job Viewer  : " << prog << " --view-job <deck.jb> [--port 8765]\n"
-        << "  Density Rpt : " << prog << " --density <file.gds|.oas|.00> [--density-out rpt.txt] [--grid 16]\n"
+        << "  Density Rpt : " << prog << " --density <file.gds|.oas|.00> [--density-out rpt.txt] [--grid 16 | --window 100 | --window 50x100]\n"
         << "  Batch Mode  : " << prog << " --batch <batch.txt> [-i <override.gds>] [--out-dir <dir>]\n"
         << "  Scan GDS    : " << prog << " --scan <input.gds> [--gen-batch <batch.txt>]\n"
         << "  Single Mode : " << prog << " -i <input.gds> -o <MASK_L01.00> [options]\n"
@@ -171,7 +171,8 @@ int run_batch(const std::string& batch_path,
     return (ok_count == results.size()) ? 0 : 1;
 }
 
-int run_density_cli(const std::string& file_path, const std::string& out_txt_path, int grid_n) {
+int run_density_cli(const std::string& file_path, const std::string& out_txt_path,
+                    int grid_n, double win_w_um = 0.0, double win_h_um = 0.0) {
     std::string ext = std::filesystem::path(file_path).extension().string();
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
@@ -207,7 +208,7 @@ int run_density_cli(const std::string& file_path, const std::string& out_txt_pat
         }
     }
 
-    auto rep = fracturing::DensityAnalyzer::analyze(file_path, polys, grid_n);
+    auto rep = fracturing::DensityAnalyzer::analyze(file_path, polys, grid_n, win_w_um, win_h_um);
     std::string txt = fracturing::DensityAnalyzer::format_text_report(rep);
 
     if (!out_txt_path.empty()) {
@@ -243,6 +244,8 @@ int main(int argc, char** argv) {
         std::string density_path;
         std::string density_out_path;
         int density_grid = 16;
+        double density_win_w = 0.0;
+        double density_win_h = 0.0;
 
         for (int i = 1; i < argc; ++i) {
             std::string arg = argv[i];
@@ -270,6 +273,16 @@ int main(int argc, char** argv) {
                 density_out_path = need_value(arg);
             } else if (arg == "--grid") {
                 density_grid = std::stoi(need_value(arg));
+            } else if (arg == "--window") {
+                std::string ws = need_value(arg);
+                auto xpos = ws.find_first_of("xX,");
+                if (xpos != std::string::npos) {
+                    density_win_w = std::stod(ws.substr(0, xpos));
+                    density_win_h = std::stod(ws.substr(xpos + 1));
+                } else {
+                    density_win_w = std::stod(ws);
+                    density_win_h = density_win_w;
+                }
             } else if (arg == "--port") {
                 gui_opts.port = static_cast<uint16_t>(std::stoul(need_value(arg)));
             } else if (arg == "--no-browser") {
@@ -323,7 +336,8 @@ int main(int argc, char** argv) {
             return fracturing::GuiServer::run(gui_opts);
         }
         if (!density_path.empty()) {
-            return run_density_cli(density_path, density_out_path, density_grid);
+            return run_density_cli(density_path, density_out_path, density_grid,
+                                   density_win_w, density_win_h);
         }
         if (!inspect_path.empty()) {
             return run_inspect(inspect_path, dump_figures);

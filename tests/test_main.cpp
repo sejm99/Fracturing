@@ -432,6 +432,21 @@ void test_density_report() {
                 "Text report should contain Global Density 50.00 %");
     expect_true(txt.find("Local Density Matrix") != std::string::npos,
                 "Text report should contain Local Density Matrix");
+
+    // Fixed µm window test: 28x38 um fully filled rectangle with 10x10 um window -> 3x4 tiles, all 100%
+    Polygon full_rect;
+    full_rect.layer = 1; full_rect.datatype = 0;
+    full_rect.vertices = {{0, 0}, {28, 0}, {28, 38}, {0, 38}};
+    auto rep_um = DensityAnalyzer::analyze("full_chip.gds", {full_rect}, 16, 10.0, 10.0);
+    expect_true(rep_um.fixed_window_mode, "Should be in fixed window mode");
+    expect_true(rep_um.grid_cols == 3 && rep_um.grid_rows == 4, "28x38 um with 10um window should yield 3x4 tiles");
+    expect_near(rep_um.cell_width_um, 10.0, 1e-6, "Cell width should be 10 um");
+    expect_near(rep_um.cell_height_um, 10.0, 1e-6, "Cell height should be 10 um");
+    expect_near(rep_um.local_min_pct, 100.0, 1e-6, "Edge-clipped full rectangle should have 100% min density");
+    expect_near(rep_um.local_max_pct, 100.0, 1e-6, "Edge-clipped full rectangle should have 100% max density");
+    std::string txt_um = DensityAnalyzer::format_text_report(rep_um);
+    expect_true(txt_um.find("Fixed Window, 3 x 4 tiles") != std::string::npos,
+                "Report should indicate Fixed Window and 3 x 4 tiles");
 }
 
 void test_mask_scale_4x_and_mirror() {

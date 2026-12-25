@@ -1058,6 +1058,12 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 int grid_n = 16;
                 std::string grid_s = get_query_param(req.query, "grid");
                 if (!grid_s.empty()) grid_n = std::stoi(grid_s);
+                double win_w = 0.0;
+                double win_h = 0.0;
+                std::string win_w_s = get_query_param(req.query, "win_w");
+                std::string win_h_s = get_query_param(req.query, "win_h");
+                if (!win_w_s.empty()) win_w = std::stod(win_w_s);
+                if (!win_h_s.empty()) win_h = std::stod(win_h_s);
                 std::string out_name = sanitize_filename(get_query_param(req.query, "name"));
                 if (out_name.empty() || out_name == "uploaded.gds") out_name = "density_report.txt";
 
@@ -1079,7 +1085,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     }
                 }
                 auto rep = DensityAnalyzer::analyze(src_label.empty() ? "Overlay" : src_label,
-                                                    combined, grid_n);
+                                                    combined, grid_n, win_w, win_h);
                 std::string txt = DensityAnalyzer::format_text_report(rep);
                 send_response(client, 200, "OK", "text/plain; charset=utf-8", txt,
                               "Content-Disposition: attachment; filename=\"" + out_name + "\"\r\n");

@@ -27,6 +27,10 @@ struct DensityReport {
     double global_density_pct = 0.0;
     int grid_cols = 16;
     int grid_rows = 16;
+    double cell_width_um = 0.0;
+    double cell_height_um = 0.0;
+    bool fixed_window_mode = false;
+    bool grid_capped = false;
     double local_min_pct = 0.0;
     double local_max_pct = 0.0;
     double local_avg_pct = 0.0;
@@ -41,10 +45,14 @@ struct DensityReport {
 
 class DensityAnalyzer {
 public:
-    // Computes global and NxN local pattern density from polygons (coordinates in micrometers).
+    // Computes global and local pattern density from polygons (coordinates in micrometers).
+    // If window_w_um > 0, uses fixed µm window size (window_h_um defaults to window_w_um if <= 0);
+    // otherwise divides the chip into grid_n x grid_n tiles.
     static DensityReport analyze(const std::string& source_name,
                                  const std::vector<Polygon>& polygons_um,
-                                 int grid_n = 16);
+                                 int grid_n = 16,
+                                 double window_w_um = 0.0,
+                                 double window_h_um = 0.0);
 
     // Formats a DensityReport into a human-readable structured text report.
     static std::string format_text_report(const DensityReport& rep);

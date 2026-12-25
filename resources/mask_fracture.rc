@@ -21,7 +21,7 @@ BEGIN
             VALUE "FileDescription",  "Mask Studio - GDSII to MEBES (Mode 4/5) Fracturing & Batch CLI"
             VALUE "FileVersion",      "1.2.0.0"
             VALUE "InternalName",     "mask_fracture"
-            VALUE "LegalCopyright",   "Copyright (C) 2026 DB HiTek Mask Team - Jung-Min Seo, Principal Engineer"
+            VALUE "LegalCopyright",   "Copyright (C) 2026 DB HiTek Mask Team - Jung-Min Seo (jungmin.seo@dbhitek.com / sejm21@gmail.com)"
             VALUE "OriginalFilename", "mask_fracture.exe"
             VALUE "ProductName",      "Mask Studio"
             VALUE "ProductVersion",   "1.2.0.0"

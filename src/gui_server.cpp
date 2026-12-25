@@ -6,20 +6,26 @@
 #include "fracturing/gds_reader.hpp"
 #include "fracturing/job_deck.hpp"
 #include "fracturing/mebes_reader.hpp"
+#include "fracturing/boolean_ops.hpp"
+#include "fracturing/gds_writer.hpp"
 #include "fracturing/oasis_io.hpp"
 #include "fracturing/pg_project.hpp"
 #include "gui_html.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -547,14 +553,242 @@ std::string detect_format_by_content(const std::string& path, const std::string&
     return "mebes";
 }
 
+struct CellBBox2D {
+    double min_x = 1e30, min_y = 1e30, max_x = -1e30, max_y = -1e30;
+    bool valid = false;
+    void expand(double x, double y) {
+        if (!valid) { min_x = max_x = x; min_y = max_y = y; valid = true; }
+        else {
+            if (x < min_x) min_x = x;
+            if (x > max_x) max_x = x;
+            if (y < min_y) min_y = y;
+            if (y > max_y) max_y = y;
+        }
+    }
+    void expand_box(const CellBBox2D& o) {
+        if (!o.valid) return;
+        expand(o.min_x, o.min_y);
+        expand(o.max_x, o.max_y);
+    }
+};
+
+struct Affine2D {
+    double a = 1, b = 0, tx = 0;
+    double c = 0, d = 1, ty = 0;
+    std::pair<double, double> apply(double x, double y) const {
+        return {a * x + b * y + tx, c * x + d * y + ty};
+    }
+    Affine2D compose(const Affine2D& child) const {
+        return {
+            a * child.a + b * child.c,
+            a * child.b + b * child.d,
+            a * child.tx + b * child.ty + tx,
+            c * child.a + d * child.c,
+            c * child.b + d * child.d,
+            c * child.tx + d * child.ty + ty
+        };
+    }
+};
+
+Affine2D make_gds_affine(const GdsTransform& tr, double ox, double oy) {
+    const double rad = tr.angle_deg * 3.14159265358979323846 / 180.0;
+    const double cs = std::cos(rad), sn = std::sin(rad);
+    const double m = (tr.magnification > 0.0) ? tr.magnification : 1.0;
+    const double sy = tr.reflect_x ? -m : m;
+    return {m * cs, -sy * sn, ox, m * sn, sy * cs, oy};
+}
+
+std::string build_gds_hierarchy_json(const GdsLibrary& lib, const std::string& display_name, double dbu_um) {
+    // 1. Compute local bbox (in um) for each structure recursively (memoized)
+    std::unordered_map<std::string, CellBBox2D> local_bb;
+    std::unordered_map<std::string, int> visiting;
+    std::function<CellBBox2D(const std::string&, int)> compute_local = [&](const std::string& name, int depth) -> CellBBox2D {
+        auto it = local_bb.find(name);
+        if (it != local_bb.end()) return it->second;
+        if (depth > 64 || visiting[name]) return {};
+        const GdsStructure* st = lib.find_structure(name);
+        if (!st) return {};
+        visiting[name] = 1;
+        CellBBox2D bb;
+        for (const auto& bnd : st->boundaries) {
+            for (const auto& pt : bnd.points) bb.expand(pt.x * dbu_um, pt.y * dbu_um);
+        }
+        for (const auto& pth : st->paths) {
+            for (const auto& pt : pth.points) bb.expand(pt.x * dbu_um, pt.y * dbu_um);
+        }
+        for (const auto& bx : st->boxes) {
+            for (const auto& pt : bx.points) bb.expand(pt.x * dbu_um, pt.y * dbu_um);
+        }
+        for (const auto& sr : st->srefs) {
+            CellBBox2D cb = compute_local(sr.sname, depth + 1);
+            if (!cb.valid) continue;
+            Affine2D tf = make_gds_affine(sr.transform, sr.origin.x * dbu_um, sr.origin.y * dbu_um);
+            for (auto [cx, cy] : std::array<std::pair<double, double>, 4>{{
+                    {cb.min_x, cb.min_y}, {cb.max_x, cb.min_y},
+                    {cb.max_x, cb.max_y}, {cb.min_x, cb.max_y}}}) {
+                auto [wx, wy] = tf.apply(cx, cy);
+                bb.expand(wx, wy);
+            }
+        }
+        for (const auto& ar : st->arefs) {
+            CellBBox2D cb = compute_local(ar.sname, depth + 1);
+            if (!cb.valid) continue;
+            int cols = std::max<int>(1, ar.cols);
+            int rows = std::max<int>(1, ar.rows);
+            double ox = ar.origin.x * dbu_um, oy = ar.origin.y * dbu_um;
+            double col_dx = (ar.col_end.x * dbu_um - ox) / cols;
+            double col_dy = (ar.col_end.y * dbu_um - oy) / cols;
+            double row_dx = (ar.row_end.x * dbu_um - ox) / rows;
+            double row_dy = (ar.row_end.y * dbu_um - oy) / rows;
+            // Check 4 array corners for fast exact overall bbox
+            for (int c : {0, cols - 1}) {
+                for (int r : {0, rows - 1}) {
+                    Affine2D tf = make_gds_affine(ar.transform,
+                        ox + c * col_dx + r * row_dx,
+                        oy + c * col_dy + r * row_dy);
+                    for (auto [cx, cy] : std::array<std::pair<double, double>, 4>{{
+                            {cb.min_x, cb.min_y}, {cb.max_x, cb.min_y},
+                            {cb.max_x, cb.max_y}, {cb.min_x, cb.max_y}}}) {
+                        auto [wx, wy] = tf.apply(cx, cy);
+                        bb.expand(wx, wy);
+                    }
+                }
+            }
+        }
+        visiting[name] = 0;
+        local_bb[name] = bb;
+        return bb;
+    };
+
+    for (const auto& st : lib.structures) compute_local(st.name, 0);
+
+    // 2. Collect world placement bboxes per cell starting from top cells
+    std::vector<std::string> roots = lib.top_cell_names();
+    if (roots.empty() && !lib.structures.empty()) roots.push_back(lib.structures.front().name);
+
+    struct CellStats {
+        size_t instances = 0;
+        std::vector<CellBBox2D> bboxes;
+    };
+    std::unordered_map<std::string, CellStats> stats;
+
+    std::function<void(const std::string&, const Affine2D&, int)> walk = [&](const std::string& name, const Affine2D& tf, int depth) {
+        if (depth > 32) return;
+        const GdsStructure* st = lib.find_structure(name);
+        if (!st) return;
+        auto& cs = stats[name];
+        cs.instances++;
+        const auto& lbb = local_bb[name];
+        if (lbb.valid && cs.bboxes.size() < 400) {
+            CellBBox2D wbb;
+            for (auto [cx, cy] : std::array<std::pair<double, double>, 4>{{
+                    {lbb.min_x, lbb.min_y}, {lbb.max_x, lbb.min_y},
+                    {lbb.max_x, lbb.max_y}, {lbb.min_x, lbb.max_y}}}) {
+                auto [wx, wy] = tf.apply(cx, cy);
+                wbb.expand(wx, wy);
+            }
+            cs.bboxes.push_back(wbb);
+        }
+        for (const auto& sr : st->srefs) {
+            Affine2D ctf = tf.compose(make_gds_affine(sr.transform, sr.origin.x * dbu_um, sr.origin.y * dbu_um));
+            walk(sr.sname, ctf, depth + 1);
+        }
+        for (const auto& ar : st->arefs) {
+            int cols = std::max<int>(1, ar.cols);
+            int rows = std::max<int>(1, ar.rows);
+            double ox = ar.origin.x * dbu_um, oy = ar.origin.y * dbu_um;
+            double col_dx = (ar.col_end.x * dbu_um - ox) / cols;
+            double col_dy = (ar.col_end.y * dbu_um - oy) / cols;
+            double row_dx = (ar.row_end.x * dbu_um - ox) / rows;
+            double row_dy = (ar.row_end.y * dbu_um - oy) / rows;
+            // Cap individual array traversal if huge, still record accurate count
+            if (static_cast<int64_t>(cols) * rows <= 400) {
+                for (int r = 0; r < rows; ++r) {
+                    for (int c = 0; c < cols; ++c) {
+                        Affine2D ctf = tf.compose(make_gds_affine(ar.transform,
+                            ox + c * col_dx + r * row_dx,
+                            oy + c * col_dy + r * row_dy));
+                        walk(ar.sname, ctf, depth + 1);
+                    }
+                }
+            } else {
+                Affine2D ctf = tf.compose(make_gds_affine(ar.transform, ox, oy));
+                walk(ar.sname, ctf, depth + 1);
+            }
+        }
+    };
+
+    for (const auto& r : roots) walk(r, Affine2D{}, 0);
+
+    std::ostringstream oss;
+    oss << "{\"source_file\":\"" << json_escape(display_name) << "\",\"source_format\":\"gds\",\"roots\":[";
+    for (size_t i = 0; i < roots.size(); ++i) {
+        if (i) oss << ",";
+        oss << "\"" << json_escape(roots[i]) << "\"";
+    }
+    oss << "],\"cells\":{";
+    for (size_t i = 0; i < lib.structures.size(); ++i) {
+        if (i) oss << ",";
+        const auto& st = lib.structures[i];
+        std::map<std::string, size_t> child_counts;
+        for (const auto& sr : st.srefs) child_counts[sr.sname] += 1;
+        for (const auto& ar : st.arefs) child_counts[ar.sname] += static_cast<size_t>(std::max<int>(1, ar.cols)) * std::max<int>(1, ar.rows);
+        const auto& cs = stats[st.name];
+        const size_t own_shapes = st.boundaries.size() + st.paths.size() + st.boxes.size();
+        oss << "\"" << json_escape(st.name) << "\":{"
+            << "\"name\":\"" << json_escape(st.name) << "\","
+            << "\"shapes\":" << own_shapes << ","
+            << "\"instances\":" << cs.instances << ","
+            << "\"children\":[";
+        bool first_c = true;
+        for (const auto& [cn, cnt] : child_counts) {
+            if (!first_c) oss << ",";
+            first_c = false;
+            oss << "{\"name\":\"" << json_escape(cn) << "\",\"count\":" << cnt << "}";
+        }
+        oss << "],\"bboxes\":[";
+        for (size_t bi = 0; bi < cs.bboxes.size(); ++bi) {
+            if (bi) oss << ",";
+            const auto& b = cs.bboxes[bi];
+            oss << "[" << b.min_x << "," << b.min_y << "," << b.max_x << "," << b.max_y << "]";
+        }
+        oss << "]}";
+    }
+    oss << "}}";
+    return oss.str();
+}
+
+std::string build_oasis_hierarchy_json(const OasisDocument& doc, const std::string& display_name) {
+    CellBBox2D bb;
+    for (const auto& p : doc.polygons) {
+        for (const auto& v : p.vertices) bb.expand(v.x, v.y);
+    }
+    std::string top = doc.top_cell.empty() ? "TOP" : doc.top_cell;
+    std::ostringstream oss;
+    oss << "{\"source_file\":\"" << json_escape(display_name) << "\",\"source_format\":\"oasis\","
+        << "\"roots\":[\"" << json_escape(top) << "\"],"
+        << "\"cells\":{\"" << json_escape(top) << "\":{"
+        << "\"name\":\"" << json_escape(top) << "\","
+        << "\"shapes\":" << doc.polygons.size() << ","
+        << "\"instances\":1,\"children\":[],\"bboxes\":[";
+    if (bb.valid) {
+        oss << "[" << bb.min_x << "," << bb.min_y << "," << bb.max_x << "," << bb.max_y << "]";
+    }
+    oss << "]}}}";
+    return oss.str();
+}
+
 std::vector<SessionLayer*> load_any_file_to_session(std::vector<SessionLayer>& store,
                                                     const std::string& path,
                                                     const std::string& display_name,
-                                                    const std::string& format_hint) {
+                                                    const std::string& format_hint,
+                                                    std::string* out_hierarchy_json = nullptr) {
+    if (out_hierarchy_json) *out_hierarchy_json = "null";
     std::string fmt = format_hint.empty() ? detect_format_by_content(path, display_name) : format_hint;
     if (fmt == "gds") {
         GdsLibrary lib = GdsReader::read_file(path);
         double dbu_um = lib.dbu_in_meters > 0.0 ? lib.dbu_in_meters * 1e6 : 0.001;
+        if (out_hierarchy_json) *out_hierarchy_json = build_gds_hierarchy_json(lib, display_name, dbu_um);
         FlattenOptions fo;
         fo.coordinate_scale = dbu_um; // Flatten directly to micrometers
         auto polys = GdsFlattener::flatten(lib, fo);
@@ -563,6 +797,7 @@ std::vector<SessionLayer*> load_any_file_to_session(std::vector<SessionLayer>& s
     if (fmt == "oasis") {
         auto doc = OasisIO::read_file(path);
         double dbu_um = doc.unit_per_um > 0.0 ? (1.0 / doc.unit_per_um) : 0.001;
+        if (out_hierarchy_json) *out_hierarchy_json = build_oasis_hierarchy_json(doc, display_name);
         return append_polygons_by_layer(store, doc.polygons, display_name, "oasis", dbu_um);
     }
     if (fmt == "job") {
@@ -1048,13 +1283,19 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 }
                 std::string resolved_fmt = fmt.empty() ? detect_format_by_content(dest.string(), fname) : fmt;
                 std::vector<SessionLayer*> added;
+                std::string hier_json = "null";
                 if (resolved_fmt == "job") {
                     auto deck = JobDeckParser::parse_text(req.body, dir.empty() ? "." : dir);
                     added = append_job_deck_layers(session_layers, deck, fname);
                 } else {
-                    added = load_any_file_to_session(session_layers, dest.string(), fname, resolved_fmt);
+                    added = load_any_file_to_session(session_layers, dest.string(), fname, resolved_fmt, &hier_json);
                 }
-                send_response(client, 200, "OK", "application/json", session_layers_to_json(added));
+                std::string payload = session_layers_to_json(added);
+                if (!payload.empty() && payload.back() == '}' && hier_json != "null") {
+                    payload.pop_back();
+                    payload += ",\"hierarchy\":" + hier_json + "}";
+                }
+                send_response(client, 200, "OK", "application/json", payload);
             } else if (req.method == "POST" && req.path == "/api/overlay-path") {
                 std::string fmt = get_query_param(req.query, "fmt");
                 std::string fpath = req.body;
@@ -1063,8 +1304,14 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     fpath.pop_back();
                 }
                 std::string fname = std::filesystem::path(fpath).filename().string();
-                auto added = load_any_file_to_session(session_layers, fpath, fname, fmt);
-                send_response(client, 200, "OK", "application/json", session_layers_to_json(added));
+                std::string hier_json = "null";
+                auto added = load_any_file_to_session(session_layers, fpath, fname, fmt, &hier_json);
+                std::string payload = session_layers_to_json(added);
+                if (!payload.empty() && payload.back() == '}' && hier_json != "null") {
+                    payload.pop_back();
+                    payload += ",\"hierarchy\":" + hier_json + "}";
+                }
+                send_response(client, 200, "OK", "application/json", payload);
             } else if (req.method == "GET" && req.path == "/api/overlay-result") {
                 size_t id = static_cast<size_t>(std::stoull(get_query_param(req.query, "id")));
                 if (id >= download_files.size()) {
@@ -1163,6 +1410,208 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     send_response(client, 200, "OK", "application/octet-stream", bytes,
                                   "Content-Disposition: attachment; filename=\"" + out_name + "\"\r\n");
                 }
+            } else if (req.method == "POST" && req.path == "/api/export-gds") {
+                std::string ids_str = get_query_param(req.query, "ids");
+                std::string cell_name = get_query_param(req.query, "cell");
+                if (cell_name.empty()) cell_name = "XOR_TOP";
+                std::string out_name = sanitize_filename(get_query_param(req.query, "name"));
+                if (out_name.empty() || out_name == "uploaded.gds") out_name = "xor_result.gds";
+                std::string save_path = get_query_param(req.query, "save_path");
+                double export_scale = 1.0;
+                std::string scale_s = get_query_param(req.query, "scale");
+                if (!scale_s.empty()) {
+                    export_scale = std::stod(scale_s);
+                    if (export_scale <= 0.0) export_scale = 1.0;
+                }
+                std::string shifts_str = get_query_param(req.query, "shifts");
+                struct GdsXform { double dx = 0.0; double dy = 0.0; double sc = 1.0; };
+                std::unordered_map<size_t, GdsXform> shift_map;
+                if (!shifts_str.empty()) {
+                    std::istringstream sss(shifts_str);
+                    std::string item;
+                    while (std::getline(sss, item, ';')) {
+                        auto c1 = item.find(':');
+                        if (c1 == std::string::npos) continue;
+                        auto c2 = item.find(',', c1 + 1);
+                        if (c2 == std::string::npos) continue;
+                        auto c3 = item.find(',', c2 + 1);
+                        try {
+                            size_t lid = static_cast<size_t>(std::stoull(item.substr(0, c1)));
+                            double dx = std::stod(item.substr(c1 + 1, c2 - c1 - 1));
+                            double dy = (c3 == std::string::npos)
+                                            ? std::stod(item.substr(c2 + 1))
+                                            : std::stod(item.substr(c2 + 1, c3 - c2 - 1));
+                            double sc = (c3 == std::string::npos) ? 1.0 : std::stod(item.substr(c3 + 1));
+                            if (sc <= 0.0) sc = 1.0;
+                            shift_map[lid] = {dx, dy, sc};
+                        } catch (...) {}
+                    }
+                }
+
+                std::vector<Polygon> out_polys;
+                std::istringstream iss(ids_str);
+                std::string tok;
+                int16_t fallback_layer = 1;
+                while (std::getline(iss, tok, ',')) {
+                    if (tok.empty()) continue;
+                    size_t lid = static_cast<size_t>(std::stoull(tok));
+                    if (lid >= session_layers.size()) continue;
+                    const auto& L = session_layers[lid];
+                    GdsXform xf;
+                    auto sit = shift_map.find(lid);
+                    if (sit != shift_map.end()) xf = sit->second;
+                    int16_t use_layer = (L.layer > 0) ? L.layer : fallback_layer++;
+                    for (auto p : L.polygons_um) {
+                        p.layer = use_layer;
+                        p.datatype = L.datatype;
+                        if (xf.sc != 1.0 || xf.dx != 0.0 || xf.dy != 0.0 || export_scale != 1.0) {
+                            for (auto& v : p.vertices) {
+                                v.x = (v.x * xf.sc + xf.dx) * export_scale;
+                                v.y = (v.y * xf.sc + xf.dy) * export_scale;
+                            }
+                        }
+                        out_polys.push_back(std::move(p));
+                    }
+                }
+
+                std::ostringstream gds_stream(std::ios::binary);
+                GdsWriter::write_stream(gds_stream, out_polys, cell_name, 0.001);
+                std::string bytes = gds_stream.str();
+
+                if (!save_path.empty()) {
+                    std::filesystem::path sp(save_path);
+                    if (sp.has_parent_path()) std::filesystem::create_directories(sp.parent_path());
+                    std::ofstream ofs(sp, std::ios::binary | std::ios::trunc);
+                    ofs.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+                    send_response(client, 200, "OK", "application/json",
+                                  "{\"saved\":true,\"path\":\"" + json_escape(sp.string()) +
+                                  "\",\"bytes\":" + std::to_string(bytes.size()) +
+                                  ",\"polygons\":" + std::to_string(out_polys.size()) + "}");
+                } else {
+                    send_response(client, 200, "OK", "application/octet-stream", bytes,
+                                  "Content-Disposition: attachment; filename=\"" + out_name + "\"\r\n");
+                }
+            } else if (req.method == "POST" && req.path == "/api/xor-layers") {
+                auto qp = [&](const std::string& k) { return get_query_param(req.query, k); };
+                if (qp("a").empty() || qp("b").empty()) {
+                    throw std::runtime_error("Missing layer IDs (a, b) for geometric XOR.");
+                }
+                size_t id_a = static_cast<size_t>(std::stoull(qp("a")));
+                size_t id_b = static_cast<size_t>(std::stoull(qp("b")));
+                if (id_a >= session_layers.size() || id_b >= session_layers.size()) {
+                    throw std::runtime_error("Invalid layer ID for geometric XOR.");
+                }
+                int16_t out_layer = qp("layer").empty() ? static_cast<int16_t>(999) : static_cast<int16_t>(std::stoi(qp("layer")));
+                int16_t out_dt = qp("dt").empty() ? static_cast<int16_t>(0) : static_cast<int16_t>(std::stoi(qp("dt")));
+                bool split = (qp("split") == "1" || qp("split") == "true");
+                double dx_a = qp("dx_a").empty() ? 0.0 : std::stod(qp("dx_a"));
+                double dy_a = qp("dy_a").empty() ? 0.0 : std::stod(qp("dy_a"));
+                double sc_a = qp("sc_a").empty() ? 1.0 : std::stod(qp("sc_a"));
+                double dx_b = qp("dx_b").empty() ? 0.0 : std::stod(qp("dx_b"));
+                double dy_b = qp("dy_b").empty() ? 0.0 : std::stod(qp("dy_b"));
+                double sc_b = qp("sc_b").empty() ? 1.0 : std::stod(qp("sc_b"));
+
+                auto xform_polys = [](const std::vector<Polygon>& src, double dx, double dy, double sc) {
+                    std::vector<Polygon> out = src;
+                    if (sc != 1.0 || dx != 0.0 || dy != 0.0) {
+                        for (auto& p : out) {
+                            for (auto& v : p.vertices) {
+                                v.x = v.x * sc + dx;
+                                v.y = v.y * sc + dy;
+                            }
+                        }
+                    }
+                    return out;
+                };
+
+                const std::string name_a = session_layers[id_a].name;
+                const std::string name_b = session_layers[id_b].name;
+                auto pa = xform_polys(session_layers[id_a].polygons_um, dx_a, dy_a, sc_a);
+                auto pb = xform_polys(session_layers[id_b].polygons_um, dx_b, dy_b, sc_b);
+
+                auto res_a_only = BooleanEngine::compute(pa, pb, BoolOp::AMinusB, out_layer, out_dt);
+                auto res_b_only = BooleanEngine::compute(pa, pb, BoolOp::BMinusA,
+                                                         split ? static_cast<int16_t>(out_layer + 1) : out_layer,
+                                                         out_dt);
+
+                std::vector<size_t> created_ids;
+                auto push_xor_layer = [&](const std::string& lname, int16_t lnum, int16_t ldt, std::vector<Polygon>&& polys) {
+                    SessionLayer sl;
+                    sl.id = session_layers.size();
+                    sl.name = lname;
+                    sl.source_file = "XOR_RESULT";
+                    sl.source_format = "xor";
+                    sl.layer = lnum;
+                    sl.datatype = ldt;
+                    sl.address_unit_um = 0.001;
+                    sl.shape_kinds.assign(polys.size(), 3);
+                    sl.polygons_um = std::move(polys);
+                    session_layers.push_back(std::move(sl));
+                    created_ids.push_back(session_layers.back().id);
+                };
+
+                // Collect up to 100 exact diff polygon centroids + bboxes as markers
+                struct DiffMark { double x; double y; double min_x; double min_y; double max_x; double max_y; std::string kind; };
+                std::vector<DiffMark> marks;
+                auto add_marks = [&](const std::vector<Polygon>& ps, const std::string& kind) {
+                    for (const auto& p : ps) {
+                        if (marks.size() >= 100) break;
+                        auto bb = p.bbox();
+                        marks.push_back({0.5 * (bb.min_x + bb.max_x), 0.5 * (bb.min_y + bb.max_y),
+                                         bb.min_x, bb.min_y, bb.max_x, bb.max_y, kind});
+                    }
+                };
+                add_marks(res_a_only.polygons, "A-only");
+                add_marks(res_b_only.polygons, "B-only");
+
+                const size_t a_cnt = res_a_only.polygons.size();
+                const size_t b_cnt = res_b_only.polygons.size();
+                const double a_area = res_a_only.total_area_um2;
+                const double b_area = res_b_only.total_area_um2;
+
+                if (split) {
+                    if (!res_a_only.polygons.empty()) {
+                        push_xor_layer("XOR A-only (" + name_a + ")", out_layer, out_dt, std::move(res_a_only.polygons));
+                    }
+                    if (!res_b_only.polygons.empty()) {
+                        push_xor_layer("XOR B-only (" + name_b + ")", static_cast<int16_t>(out_layer + 1), out_dt, std::move(res_b_only.polygons));
+                    }
+                } else {
+                    std::vector<Polygon> combined;
+                    combined.reserve(a_cnt + b_cnt);
+                    for (auto& p : res_a_only.polygons) combined.push_back(std::move(p));
+                    for (auto& p : res_b_only.polygons) combined.push_back(std::move(p));
+                    if (!combined.empty()) {
+                        push_xor_layer("XOR (" + name_a + " ^ " + name_b + ")", out_layer, out_dt, std::move(combined));
+                    }
+                }
+
+                std::vector<SessionLayer*> ptrs;
+                for (size_t cid : created_ids) ptrs.push_back(&session_layers[cid]);
+
+                std::ostringstream oss;
+                oss << "{"
+                    << "\"a_only_count\":" << a_cnt << ","
+                    << "\"a_only_area_um2\":" << a_area << ","
+                    << "\"b_only_count\":" << b_cnt << ","
+                    << "\"b_only_area_um2\":" << b_area << ","
+                    << "\"total_diff_count\":" << (a_cnt + b_cnt) << ","
+                    << "\"total_diff_area_um2\":" << (a_area + b_area) << ","
+                    << "\"created_ids\":[";
+                for (size_t i = 0; i < created_ids.size(); ++i) {
+                    if (i) oss << ",";
+                    oss << created_ids[i];
+                }
+                oss << "],\"markers\":[";
+                for (size_t i = 0; i < marks.size(); ++i) {
+                    if (i) oss << ",";
+                    oss << "{\"x\":" << marks[i].x << ",\"y\":" << marks[i].y
+                        << ",\"bbox\":[" << marks[i].min_x << "," << marks[i].min_y << ","
+                        << marks[i].max_x << "," << marks[i].max_y << "]"
+                        << ",\"kind\":\"" << json_escape(marks[i].kind) << "\"}";
+                }
+                oss << "],\"overlay\":" << session_layers_to_json(ptrs) << "}";
+                send_response(client, 200, "OK", "application/json", oss.str());
             } else if (req.method == "POST" && req.path == "/api/export-density") {
                 std::string ids_str = get_query_param(req.query, "ids");
                 int grid_n = 16;

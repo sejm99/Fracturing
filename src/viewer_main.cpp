@@ -19,7 +19,7 @@ namespace {
 void print_usage(const char* prog) {
     std::cout
         << "Mask Studio — Viewer (mask_viewer) - Multi-Format CAD Viewer (GDS / OASIS / MEBES / Job Deck)\n"
-        << "Copyright (c) DB HiTek Mask Team — Jung-Min Seo, Principal Engineer (DB HiTek Mask팀 서정민 수석, sejm21@gmail.com)\n\n"
+        << "Copyright (c) DB HiTek Mask Team — Jung-Min Seo (DB HiTek Mask팀 서정민, jungmin.seo@dbhitek.com / sejm21@gmail.com)\n\n"
         << "Usage:\n"
         << "  Viewer GUI  : " << prog << " [file.gds|.oas|.00|.jb] [--port 8765] [--no-browser]\n"
         << "                (Launching with no arguments automatically opens the CAD Viewer!)\n"

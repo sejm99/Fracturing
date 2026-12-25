@@ -1,12 +1,33 @@
 # Changelog — Mask Studio (`Fracturing`)
 
 이 문서는 **Mask Studio**의 모든 기능 추가, 버그 수정, 개선 이력을 시간순(최신순)으로 관리합니다.  
-**저작권 / 만든이 (Copyright / Author):** © DB HiTek Mask팀 서정민 수석 · Principal Engineer Jung-Min Seo, Mask Team, DB HiTek (`sejm21@gmail.com`)
+**저작권 / 만든이 (Copyright / Author):** © DB HiTek Mask팀 서정민 · Jung-Min Seo, Mask Team, DB HiTek (`jungmin.seo@dbhitek.com` / `sejm21@gmail.com`)
 
 ---
 
 ## [Unreleased]
 
+- **MCD 프레임 — Scribe Lane & Main Chip Pitch 자동 계산 업그레이드**:
+  - `Main Chip 크기 (W×H)` + `Scribe Lane 폭 (X×Y)` + `1X Wafer / Mask 기준` 분리 입력 및 **Reticle Pitch = `(Chip + Scribe) × Scale`** 실시간 자동 산출·Field Margin(`PASS / OUT-OF-FIELD`) 검증 · **`노광 필드 최대 배열`** 버튼 추가
+  - 캔버스 오버레이에서 **바깥쪽 Scribe Lane 포함 Pitch 경계(노란 점선)**와 **안쪽 실제 Main Chip 영역(보라 실선)**을 이중 표시하고, 적용 시 6인치 레티클 전체가 화면 중앙에 자동 정렬되도록 수정
+- **마스크샵 전달용 CD Map Guide 생성기 (`CD 가이드`)**:
+  - **Job Deck 기준 (Mask 4X/5X)** 또는 **GDS / OASIS 기준 (Wafer 1X → 원점·4X/5X·Mirror 자동 환산)** 두 가지 좌표 기준 모드 지원
+  - **4가지 포인트 등록**: 뷰어 측정 결과(`E2E/C2C/줄자`)에서 원클릭 **`+ CD`** 등록(중심좌표·방향·폭 자동 입력), **`5/9/13/25-Pt` 자동 균일 배치**, **`마커 → CD 변환`**, 수동 편집 및 캔버스 초록 다이아몬드 핀(`CD01~`) 실시간 표시
+  - **마스크샵 전달 산출물 2종**: 전체 개요도 + 포인트별 **확대 레이아웃 스냅샷(FOV + 빨간 측정 화살표)**이 포함된 인쇄/PDF용 **`CD_Map_Guide.html`** 및 장비 입력용 **`CD_Guide_Coords.csv`** 출력
+- **실제 도형 2D Boolean XOR 엔진 & GDSII / OASIS 내보내기 (`BooleanEngine`, `GdsWriter`)**:
+  - 기존 픽셀 래스터 방식의 XOR를 대체하여, 두 레이어의 **실제 벡터 폴리곤끼리 정밀 2D Boolean XOR (`A ⊕ B`, `A-B`, `B-A`) 연산**을 수행하는 C++20 엔진 내장
+  - XOR 결과 차이 도형을 지정한 레이어 번호(`Layer:DT`, 단일 또는 A-only/B-only 분리)로 **`Layer Info`에 실제 벡터 레이어로 생성** (측정·속성 인스펙터 가능)
+  - 생성된 XOR 결과 레이어를 모달에서 바로 **OASIS (`.oas`)** 또는 **GDSII (`.gds`, 신규 `GdsWriter`)** 파일로 저장 지원
+  - **XOR 마커 클릭 시 자동 확대 & 하이라이트**: XOR 마커(`D1~`) 클릭 시 해당 차이 도형의 정확한 BBox 크기에 맞춰 자동 확대·중앙 정렬하고 파란 점선 하이라이트 박스 표시
+- **GDS / OASIS Cell Hierarchy 트리 & 도면 위치 하이라이트 (`Cell Tree`)**:
+  - `Layer Info` 패널에 **`Layer Info | Cell Tree`** 전환 탭을 추가해 GDSII(`SREF/AREF` 계층 포함) · OASIS의 **Cell 계층 트리(`▾/▸`)**, 인스턴스 수, 도형 수를 한눈에 표시
+  - 트리에서 특정 Cell을 클릭하면 **도면 위 해당 Cell이 배치된 모든 위치를 노란 점선 박스로 하이라이트**하고 자동으로 해당 위치로 확대·이동 (DB 이동·배율 변환 자동 반영)
+- **Mask Studio Viewer UI 정리**:
+  - `mask_viewer` 전용 실행 시 **`PG Work (6단계)` 탭 숨김** (`mask_fracture`에서만 표시)
+  - 우측 기본 패널 순서를 **`네비게이션 → Layer Info → 칩 면적 & 패턴 덴시티 → 측정 결과`**로 변경 (`Layer Info`가 네비게이션 바로 아래 표시)
+  - **`하단 바둑판 (2×2)` 배치 개선**: 선택 시 **`네비게이션`과 `Layer Info`는 오른쪽에 그대로 유지**하고, 나머지 패널(`칩 면적 & 패턴 덴시티`, `측정 결과`)만 하단 바둑판으로 이동
+  - **마커 기능 UX 대폭 개선**: 상단 툴바 **`마커 [M]`** 및 **`+ 찍기[M]`** 토글로 캔버스 위 원하는 위치를 자유 클릭(꼭짓점 자동 스냅 지원)으로 찍기, **`좌표핀`**으로 입력한 X/Y 좌표에 즉시 찍기, 개별 **이름 변경(`✎`) / 삭제(`×`)** 및 마커 점프 카메라 중앙 정렬 수정
+  - **체크박스/슬라이더 선택 후 단축키 먹통 수정**: `Layer Info`에서 Job Deck/레이어 체크박스나 투명도 슬라이더를 클릭한 직후에도 모든 CAD 단축키(`F/Z/P/Q/R/C/E/M` 등)가 즉시 동작하도록 수정 (`M` 키가 `Pan`과 충돌하던 문제도 함께 해결)
 - **PG Work 메인 플랫폼 확장 — M1 (6단계 프로젝트 워크벤치 · DB 입수 QA · 6인치 Reticle Map)**:
   - **PG Work 6단계 파이프라인 탭 (`PG Work (6단계)`)**: `DB 입수 QA → Reticle Map → Calibre OPC(M2) → Frame 합성(M3) → Fracturing → Job Deck & QA` 6단계 상태 보드 및 `pg_project.json` 영구 저장/불러오기/내보내기
   - **Stage 1 — DB 입수 QA (`PgWorkEngine::inspect_db`)**: GDSII/OASIS 입수 시 외부 의존성 없는 **FIPS 180-4 SHA-256 체크섬**, Top Cell, DB Unit, 1X 칩 크기, 레이어별 폴리곤/꼭짓점 수 및 **Off-grid 사전 검출**, `01_tapein_qa.txt` 리포트 출력

@@ -52,6 +52,6 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## 만든이 & 저작권 (Author & Copyright)
 
-- **Copyright © DB HiTek Mask팀 서정민 수석** (`sejm21@gmail.com`)
-- **Copyright © DB HiTek Mask Team — Jung-Min Seo, Principal Engineer** (`sejm21@gmail.com`)
+- **Copyright © DB HiTek Mask팀 서정민** (`jungmin.seo@dbhitek.com` / `sejm21@gmail.com`)
+- **Copyright © DB HiTek Mask Team — Jung-Min Seo** (`jungmin.seo@dbhitek.com` / `sejm21@gmail.com`)
 

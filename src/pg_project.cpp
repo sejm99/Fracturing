@@ -318,7 +318,7 @@ std::string PgWorkEngine::format_tapein_text_report(const TapeInQaReport& rep) {
     std::ostringstream oss;
     oss << "====================================================================\n";
     oss << "  Mask Studio — Stage 1: Incoming DB Tape-in QA Report\n";
-    oss << "  DB HiTek Mask Team — Principal Engineer Jung-Min Seo\n";
+    oss << "  DB HiTek Mask Team — Jung-Min Seo (jungmin.seo@dbhitek.com / sejm21@gmail.com)\n";
     oss << "====================================================================\n";
     oss << "File Name        : " << rep.file_name << "\n";
     oss << "File Path        : " << rep.file_path << "\n";
@@ -570,7 +570,7 @@ std::string PgWorkEngine::generate_map_sheet_html(const ReticleMapConfig& cfg,
         << (res.fits_pellicle_zone ? "PASS" : "VIOLATION")
         << " (margin " << (res.pellicle_margin_x_um / 1000.0) << " / " << (res.pellicle_margin_y_um / 1000.0) << " mm)</td></tr>"
         << "</table>"
-        << "<div style=\"margin-top:14px;font-size:11px;color:#64748b;\">© 2026 DB HiTek Mask Team — Jung-Min Seo, Principal Engineer (sejm21@gmail.com)</div>"
+        << "<div style=\"margin-top:14px;font-size:11px;color:#64748b;\">© 2026 DB HiTek Mask Team — Jung-Min Seo (jungmin.seo@dbhitek.com / sejm21@gmail.com)</div>"
         << "</div></div></div></body></html>\n";
     return oss.str();
 }

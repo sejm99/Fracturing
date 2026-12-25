@@ -21,7 +21,7 @@ namespace {
 void print_usage(const char* prog) {
     std::cout
         << "Mask Studio — Fracturing (mask_fracture) - GDSII to MEBES (Mode 4/5) Fracturing & Batch CLI\n"
-        << "Copyright (c) DB HiTek Mask Team — Jung-Min Seo, Principal Engineer (DB HiTek Mask팀 서정민 수석, sejm21@gmail.com)\n\n"
+        << "Copyright (c) DB HiTek Mask Team — Jung-Min Seo (DB HiTek Mask팀 서정민, jungmin.seo@dbhitek.com / sejm21@gmail.com)\n\n"
         << "Usage:\n"
         << "  GUI Mode    : " << prog << " [--gui] [--port 8765] [--no-browser]\n"
         << "                (Launching with no arguments automatically opens the GUI!)\n"

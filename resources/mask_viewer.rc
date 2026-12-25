@@ -21,7 +21,7 @@ BEGIN
             VALUE "FileDescription",  "Mask Studio - Multi-Format CAD Viewer (GDS / OASIS / MEBES / Job Deck)"
             VALUE "FileVersion",      "1.2.0.0"
             VALUE "InternalName",     "mask_viewer"
-            VALUE "LegalCopyright",   "Copyright (C) 2026 DB HiTek Mask Team - Jung-Min Seo, Principal Engineer"
+            VALUE "LegalCopyright",   "Copyright (C) 2026 DB HiTek Mask Team - Jung-Min Seo (jungmin.seo@dbhitek.com / sejm21@gmail.com)"
             VALUE "OriginalFilename", "mask_viewer.exe"
             VALUE "ProductName",      "Mask Studio"
             VALUE "ProductVersion",   "1.2.0.0"

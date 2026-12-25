@@ -1,8 +1,10 @@
 #include "fracturing/batch_runner.hpp"
+#include "fracturing/boolean_ops.hpp"
 #include "fracturing/density.hpp"
 #include "fracturing/fracturer.hpp"
 #include "fracturing/gds_flattener.hpp"
 #include "fracturing/gds_reader.hpp"
+#include "fracturing/gds_writer.hpp"
 #include "fracturing/job_deck.hpp"
 #include "fracturing/mebes_reader.hpp"
 #include "fracturing/mebes_writer.hpp"
@@ -621,6 +623,49 @@ void test_pg_work_m1() {
     std::filesystem::remove_all(tmp_dir);
 }
 
+void test_boolean_xor_and_gds_export() {
+    // Two overlapping 10x10 um squares: A=[0..10]x[0..10], B=[5..15]x[0..10]
+    Polygon a;
+    a.layer = 1; a.datatype = 0;
+    a.vertices = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
+
+    Polygon b;
+    b.layer = 2; b.datatype = 0;
+    b.vertices = {{5, 0}, {15, 0}, {15, 10}, {5, 10}};
+
+    auto r_xor = BooleanEngine::compute({a}, {b}, BoolOp::Xor, 999, 0);
+    auto r_amb = BooleanEngine::compute({a}, {b}, BoolOp::AMinusB, 999, 0);
+    auto r_bma = BooleanEngine::compute({a}, {b}, BoolOp::BMinusA, 1000, 0);
+    auto r_uni = BooleanEngine::compute({a}, {b}, BoolOp::Union, 10, 0);
+    auto r_int = BooleanEngine::compute({a}, {b}, BoolOp::Intersect, 11, 0);
+    auto r_same = BooleanEngine::compute({a}, {a}, BoolOp::Xor, 999, 0);
+
+    expect_near(r_xor.total_area_um2, 100.0, 1e-4, "XOR area of shifted 10x10 squares must be 100 um^2");
+    expect_near(r_amb.total_area_um2, 50.0, 1e-4, "A-B area must be 50 um^2");
+    expect_near(r_bma.total_area_um2, 50.0, 1e-4, "B-A area must be 50 um^2");
+    expect_near(r_uni.total_area_um2, 150.0, 1e-4, "Union area must be 150 um^2");
+    expect_near(r_int.total_area_um2, 50.0, 1e-4, "Intersect area must be 50 um^2");
+    expect_true(r_same.polygons.empty() && r_same.total_area_um2 == 0.0, "Identical polygons XOR must be empty");
+
+    // Roundtrip XOR polygons through real GDSII binary export (GdsWriter -> GdsReader)
+    std::ostringstream gds_oss(std::ios::binary);
+    GdsWriter::write_stream(gds_oss, r_xor.polygons, "XOR_TOP", 0.001);
+    std::string gds_bytes = gds_oss.str();
+    expect_true(gds_bytes.size() > 60, "GDSII binary output should be non-empty");
+
+    std::istringstream gds_iss(gds_bytes, std::ios::binary);
+    GdsLibrary lib = GdsReader::read_stream(gds_iss);
+    FlattenOptions fopts;
+    fopts.coordinate_scale = lib.dbu_in_meters * 1e6;
+    auto read_back = GdsFlattener::flatten(lib, fopts);
+    double rb_area = 0.0;
+    for (const auto& p : read_back) {
+        expect_true(p.layer == 999 && p.datatype == 0, "Exported XOR GDS layer must be 999:0");
+        rb_area += p.area();
+    }
+    expect_near(rb_area, 100.0, 1e-3, "GDSII roundtrip XOR area must equal 100 um^2");
+}
+
 } // namespace
 
 int main() {
@@ -635,6 +680,7 @@ int main() {
     test_mask_scale_4x_and_mirror();
     test_bias_and_offgrid_qa();
     test_pg_work_m1();
+    test_boolean_xor_and_gds_export();
 
     if (g_failures == 0) {
         std::cout << "All tests passed!\n";

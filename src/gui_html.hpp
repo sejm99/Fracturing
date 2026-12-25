@@ -438,6 +438,10 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <svg class="svg-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
             <span>MCD 프레임</span>
           </button>
+          <button onclick="openCdGuideModal()" title="마스크샵 전달용 CD 측정 좌표 가이드 (Job Deck / GDS 기준 · HTML 시트 & CSV)">
+            <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="3" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2"/></svg>
+            <span>CD 가이드</span>
+          </button>
           <button class="small" onclick="captureCanvasPng()" title="현재 CAD 캔버스 화면을 PNG 이미지로 저장">
             <svg class="svg-ico" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             <span>PNG</span>
@@ -507,6 +511,10 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
               <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="20 19 4 19 16 5"/><path d="M11 19a7 7 0 0 0-2-5"/></svg>
               <span>각도 [A]</span>
             </button>
+            <button id="tool_marker" class="tool-btn" onclick="setTool('marker')" title="캔버스 클릭으로 원하는 위치에 마커 찍기 (단축키 M)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>
+              <span>마커 [M]</span>
+            </button>
           </div>
           <div class="row" style="gap:4px;">
             <button class="small" onclick="zoomBy(1.3)" title="확대 (+)">+</button>
@@ -572,7 +580,8 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <div class="row" style="justify-content:space-between;gap:4px;margin-bottom:5px;">
               <span style="font-size:11px;font-weight:700;color:var(--accent);">마커 / XOR (<span id="markerCountBadge">0</span>)</span>
               <div class="row" style="gap:3px;">
-                <button class="small" style="padding:1px 5px;font-size:10px;" onclick="addCurrentBookmark()" title="현재 화면 중심을 북마크 마커로 추가 (또는 캔버스 Shift+클릭)">+ 마커</button>
+                <button id="btnMarkerMode" class="small" style="padding:1px 6px;font-size:10px;" onclick="toggleMarkerMode()" title="클릭 후 캔버스에서 원하는 위치를 좌클릭해 마커 찍기 (단축키 M)">+ 찍기[M]</button>
+                <button class="small" style="padding:1px 5px;font-size:10px;" onclick="addMarkerAtInputCoord()" title="위 X, Y 입력 좌표에 바로 마커 찍기">좌표핀</button>
                 <button class="small" style="padding:1px 5px;font-size:10px;" onclick="stepMarker(-1)" title="이전 마커로 이동">◀</button>
                 <button class="small" style="padding:1px 5px;font-size:10px;" onclick="stepMarker(1)" title="다음 마커로 이동">▶</button>
                 <button class="small" style="padding:1px 5px;font-size:10px;" onclick="document.getElementById('markerCsvInput').click()" title="CSV(X,Y,Label) 마커 불러오기">CSV↑</button>
@@ -582,12 +591,30 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
               </div>
             </div>
             <div id="markerList" style="display:flex;flex-direction:column;gap:3px;max-height:110px;overflow-y:auto;">
-              <div class="muted" style="font-size:11px;">Shift+클릭 또는 XOR 비교 시 마커가 표시됩니다.</div>
+              <div class="muted" style="font-size:11px;">[+ 찍기[M]] 후 캔버스를 클릭하거나 좌표핀·Shift+클릭으로 마커를 찍으세요.</div>
             </div>
           </div>
         </div>
 
-        <!-- Panel 2: Chip Area & Pattern Density -->
+        <!-- Panel 2: Layer Info & Cell Hierarchy Tree -->
+        <div class="panel-sec draggable-panel" data-panel-id="layers" draggable="true">
+          <h3>
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+              <span class="drag-handle" title="드래그하여 패널 순서 변경">⋮⋮</span>
+              <button id="tabBtnLayers" class="small primary" style="padding:2px 7px;font-size:11px;" onclick="switchLayerCellTab('layers')">Layer Info (<span id="layerCountBadge">0</span>)</button>
+              <button id="tabBtnCells" class="small" style="padding:2px 7px;font-size:11px;" onclick="switchLayerCellTab('cells')">Cell Tree (<span id="cellCountBadge">0</span>)</button>
+            </span>
+            <button id="btnClearCellHl" class="small hidden" style="padding:1px 6px;font-size:10px;" onclick="clearCellHighlight()" title="셀 하이라이트 해제">해제</button>
+          </h3>
+          <div id="overlayLayerList" style="display:flex;flex-direction:column;gap:6px;min-height:180px;height:480px;max-height:70vh;overflow-y:auto;resize:vertical;padding-right:2px;">
+            <div class="muted">GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.</div>
+          </div>
+          <div id="cellHierarchyList" class="hidden" style="display:flex;flex-direction:column;gap:4px;min-height:180px;height:480px;max-height:70vh;overflow-y:auto;resize:vertical;padding-right:2px;font-size:11.5px;">
+            <div class="muted">GDS 또는 OASIS 파일을 열면 Cell 계층 구조(트리)가 표시됩니다. 셀을 클릭하면 도면 위치가 하이라이트됩니다.</div>
+          </div>
+        </div>
+
+        <!-- Panel 3: Chip Area & Pattern Density -->
         <div class="panel-sec draggable-panel" data-panel-id="density" draggable="true">
           <h3>
             <span><span class="drag-handle" title="드래그하여 패널 순서 변경">⋮⋮</span>칩 면적 &amp; 패턴 덴시티</span>
@@ -619,16 +646,6 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             </div>
           </div>
           <div id="densityStats" class="muted">열린 레이어가 없습니다.</div>
-        </div>
-
-        <!-- Panel 3: Layer Info Stack -->
-        <div class="panel-sec draggable-panel" data-panel-id="layers" draggable="true">
-          <h3>
-            <span><span class="drag-handle" title="드래그하여 패널 순서 변경">⋮⋮</span>Layer Info (<span id="layerCountBadge">0</span>)</span>
-          </h3>
-          <div id="overlayLayerList" style="display:flex;flex-direction:column;gap:6px;min-height:180px;height:480px;max-height:70vh;overflow-y:auto;resize:vertical;padding-right:2px;">
-            <div class="muted">GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.</div>
-          </div>
         </div>
 
         <!-- Panel 4: Measurements -->
@@ -828,8 +845,8 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
         <span class="badge">v1.2 · Cross-Platform (Windows / Linux / macOS)</span>
       </div>
       <div class="row" style="gap:20px;font-size:13.5px;margin-top:6px;">
-        <div><b>저작권 / 만든이 (Copyright):</b> © DB HiTek Mask팀 서정민 수석</div>
-        <div><b>문의 / 이메일:</b> <a href="mailto:sejm21@gmail.com" style="color:var(--accent);text-decoration:none;">sejm21@gmail.com</a></div>
+        <div><b>저작권 / 만든이 (Copyright):</b> © DB HiTek Mask팀 서정민</div>
+        <div><b>문의 / 이메일:</b> <a href="mailto:jungmin.seo@dbhitek.com" style="color:var(--accent);text-decoration:none;">jungmin.seo@dbhitek.com</a> / <a href="mailto:sejm21@gmail.com" style="color:var(--accent);text-decoration:none;">sejm21@gmail.com</a></div>
       </div>
       <div class="muted" style="margin-top:8px;">
         GDSII 레이아웃을 MEBES (Mode 4 / Mode 5) 포맷으로 Fracturing하고, GDS / OASIS / MEBES / Job Deck을 한 화면에서 오버랩·측정·덴시티 분석·OASIS 저장할 수 있는 올인원 마스크 데이터 준비(MDP) 툴입니다.
@@ -1116,8 +1133,8 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
           <span class="badge">v1.2 · Cross-Platform (Windows / Linux / macOS)</span>
         </div>
         <div class="row" style="gap:20px;font-size:13.5px;margin-top:6px;">
-          <div><b>Copyright / Author:</b> © DB HiTek Mask Team — Jung-Min Seo, Principal Engineer</div>
-          <div><b>Contact / Email:</b> <a href="mailto:sejm21@gmail.com" style="color:var(--accent);text-decoration:none;">sejm21@gmail.com</a></div>
+          <div><b>Copyright / Author:</b> © DB HiTek Mask Team — Jung-Min Seo</div>
+          <div><b>Contact / Email:</b> <a href="mailto:jungmin.seo@dbhitek.com" style="color:var(--accent);text-decoration:none;">jungmin.seo@dbhitek.com</a> / <a href="mailto:sejm21@gmail.com" style="color:var(--accent);text-decoration:none;">sejm21@gmail.com</a></div>
         </div>
         <div class="muted" style="margin-top:8px;">
           All-in-one Mask Data Preparation (MDP) tool for fracturing GDSII layouts into MEBES (Mode 4 / Mode 5) and overlaying, measuring, analyzing pattern density, and exporting GDS / OASIS / MEBES / Job Deck files in a single CAD viewer.
@@ -1267,7 +1284,7 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
 </main>
 
 <footer id="appFooter" style="text-align:center;padding:8px 16px 14px;font-size:11.5px;color:var(--muted);border-top:1px solid rgba(51,65,85,0.45);">
-  Copyright © 2026 DB HiTek Mask팀 서정민 수석 (sejm21@gmail.com) · Mask Studio
+  Copyright © 2026 DB HiTek Mask팀 서정민 (jungmin.seo@dbhitek.com / sejm21@gmail.com) · Mask Studio
 </footer>
 
 <!-- Save As OASIS (.oas) Modal -->
@@ -1357,34 +1374,48 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
   </div>
 </div>
 
-<!-- K2 Viewer Style: Layer / DB XOR Diff Modal -->
+<!-- Real Geometric 2D Boolean XOR Modal -->
 <div id="xorModal" class="modal-bg hidden" onclick="if(event.target===this) closeXorModal()">
-  <div class="modal" style="max-width:520px;">
+  <div class="modal" style="max-width:560px;">
     <div class="card-title">
-      <span>XOR 비교 — 레이어 / DB 차이 검증 (K2 Viewer)</span>
+      <span>도형 XOR 연산 — 실제 벡터 Boolean XOR &amp; OAS / GDS 저장</span>
       <button class="small" onclick="closeXorModal()">닫기</button>
     </div>
     <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;">
-      <div class="muted">두 레이어(예: 원본 GDS vs 변환 MEBES/Job Deck)를 동일 좌표계에서 XOR 비교해 차이 영역을 빨간색(A만 존재) / 마젠타(B만 존재)로 표시하고 오류 마커 목록을 생성합니다.</div>
+      <div class="muted">두 레이어의 실제 도형(폴리곤)끼리 정밀 2D Boolean XOR(<code>A ⊕ B</code>) 연산을 수행하여 <b>차이 도형을 새 벡터 레이어로 생성</b>하고, 바로 <b>OASIS (.oas)</b> 또는 <b>GDSII (.gds)</b> 파일로 저장할 수 있습니다.</div>
       <label class="field">기준 레이어 A (Reference)
         <select id="xorLayerA"></select>
       </label>
       <label class="field">비교 레이어 B (Target)
         <select id="xorLayerB"></select>
       </label>
-      <label class="field">XOR 검증 해상도 (Grid Resolution)
-        <select id="xorResolution">
-          <option value="512">512 × 512 (빠름)</option>
-          <option value="1024" selected>1024 × 1024 (표준 권장)</option>
-          <option value="2048">2048 × 2048 (고정밀)</option>
-        </select>
-      </label>
+      <div class="grid-4" style="grid-template-columns:1fr 1fr 2fr;">
+        <label class="field">출력 Layer 번호
+          <input id="xorOutLayer" type="number" min="0" max="65535" value="999" />
+        </label>
+        <label class="field">Datatype
+          <input id="xorOutDt" type="number" min="0" max="65535" value="0" />
+        </label>
+        <label class="field">출력 레이어 구성
+          <select id="xorSplitMode">
+            <option value="0" selected>단일 XOR 레이어 (A⊕B → L:DT)</option>
+            <option value="1">A-only / B-only 분리 (L / L+1)</option>
+          </select>
+        </label>
+      </div>
       <div id="xorSummaryBox" class="info-bar hidden" style="margin-top:2px;"></div>
+      <div id="xorExportRow" class="row hidden" style="gap:6px;padding:8px;background:#0d1322;border:1px solid var(--border);border-radius:7px;justify-content:space-between;">
+        <span class="muted" style="font-size:11.5px;">생성된 XOR 레이어 저장:</span>
+        <div class="row" style="gap:6px;">
+          <button class="success small" onclick="exportXorResult('oas')">OASIS (.oas) 저장</button>
+          <button class="primary small" onclick="exportXorResult('gds')">GDSII (.gds) 저장</button>
+        </div>
+      </div>
       <div class="row" style="justify-content:space-between;margin-top:4px;">
-        <button class="danger small" onclick="clearXorOverlay()">XOR 오버레이 지우기</button>
+        <button class="danger small" onclick="clearXorOverlay()">XOR 레이어 지우기</button>
         <div class="row" style="gap:6px;">
           <button onclick="closeXorModal()">닫기</button>
-          <button class="primary" onclick="runLayerXor()">XOR 비교 실행</button>
+          <button class="primary" onclick="runLayerXor()">실제 도형 XOR 실행</button>
         </div>
       </div>
     </div>
@@ -1393,51 +1424,167 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
 
 <!-- MCD Style: 6-inch Reticle Frame & Step-and-Repeat Job Deck Composer Modal -->
 <div id="mcdModal" class="modal-bg hidden" onclick="if(event.target===this) closeMcdModal()">
-  <div class="modal" style="max-width:560px;">
+  <div class="modal" style="max-width:620px;">
     <div class="card-title">
       <span>MCD 레티클 프레임 &amp; Step-and-Repeat 컴포저</span>
       <button class="small" onclick="closeMcdModal()">닫기</button>
     </div>
     <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;">
-      <div class="muted">6인치 마스크 플레이트(152.4×152.4 mm), Pellicle Keep-Out Zone, 노광 필드 위에 Main Chip N×M 배열을 시각화하고 바로 MEBES Job Deck(.jb)을 생성합니다.</div>
+      <div class="muted">6인치 마스크 플레이트(152.4×152.4 mm), Pellicle Keep-Out Zone, 노광 필드 위에 <b>Main Chip + Scribe Lane</b> 기준의 정확한 <b>Step-and-Repeat Pitch</b>와 <code>N×M</code> 배열을 시각화하고 MEBES Job Deck(<code>.jb</code>)을 생성합니다.</div>
       <div class="grid-4" style="grid-template-columns:1fr 1fr;">
         <label class="field">마스크 / 노광기 프리셋
-          <select id="mcdPreset" onchange="applyMcdPreset()">
+          <select id="mcdPreset" onchange="applyMcdPreset(); updateMcdCalcPreview();">
             <option value="asml4x" selected>6" Mask — ASML 4X (104×132 mm)</option>
             <option value="step5x">6" Mask — 5X Stepper (100×100 mm)</option>
           </select>
         </label>
+        <label class="field">입력 치수 기준 (Input Unit)
+          <select id="mcdUnitMode" onchange="updateMcdCalcPreview()">
+            <option value="wafer1x" selected>1X Wafer 기준 (자동 4X/5X 환산)</option>
+            <option value="mask">Mask (Reticle) 치수 그대로</option>
+          </select>
+        </label>
+        <label class="field">Main Chip 폭 W (µm)
+          <input id="mcdChipW" type="number" step="any" value="5000" oninput="updateMcdCalcPreview()" />
+        </label>
+        <label class="field">Main Chip 높이 H (µm)
+          <input id="mcdChipH" type="number" step="any" value="6000" oninput="updateMcdCalcPreview()" />
+        </label>
+        <label class="field">Scribe Lane 폭 X (µm)
+          <input id="mcdScribeX" type="number" step="any" value="80" oninput="updateMcdCalcPreview()" />
+        </label>
+        <label class="field">Scribe Lane 폭 Y (µm)
+          <input id="mcdScribeY" type="number" step="any" value="80" oninput="updateMcdCalcPreview()" />
+        </label>
+        <label class="field">배열 열 수 (Cols N)
+          <input id="mcdCols" type="number" min="1" max="100" value="4" oninput="updateMcdCalcPreview()" />
+        </label>
+        <label class="field">배열 행 수 (Rows M)
+          <input id="mcdRows" type="number" min="1" max="100" value="5" oninput="updateMcdCalcPreview()" />
+        </label>
+        <label class="field">배열 중심 오프셋 X / Y (µm)
+          <div class="row" style="gap:4px;">
+            <input id="mcdOffsetX" type="number" step="any" value="0" style="width:50%;" oninput="updateMcdCalcPreview()" />
+            <input id="mcdOffsetY" type="number" step="any" value="0" style="width:50%;" oninput="updateMcdCalcPreview()" />
+          </div>
+        </label>
         <label class="field">패턴 파일명 (12.2 MEBES)
           <input id="mcdPatternFile" type="text" value="MASK_CHIP_01.01" />
         </label>
-        <label class="field">배열 열 수 (Cols N)
-          <input id="mcdCols" type="number" min="1" max="50" value="3" />
-        </label>
-        <label class="field">배열 행 수 (Rows M)
-          <input id="mcdRows" type="number" min="1" max="50" value="4" />
-        </label>
-        <label class="field">Pitch X (µm, 0=칩 폭 자동)
-          <input id="mcdPitchX" type="number" step="any" value="20000" />
-        </label>
-        <label class="field">Pitch Y (µm, 0=칩 높이 자동)
-          <input id="mcdPitchY" type="number" step="any" value="25000" />
-        </label>
-        <label class="field">배열 중심 오프셋 X (µm)
-          <input id="mcdOffsetX" type="number" step="any" value="0" />
-        </label>
-        <label class="field">배열 중심 오프셋 Y (µm)
-          <input id="mcdOffsetY" type="number" step="any" value="0" />
-        </label>
       </div>
+      <div id="mcdCalcSummary" class="info-bar" style="font-size:11.5px;line-height:1.5;"></div>
       <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
         <input id="mcdShowFrame" type="checkbox" checked />
-        <span>캔버스에 6인치 레티클 · Pellicle · 노광필드 · Die 배열 오버레이 표시</span>
+        <span>캔버스에 6인치 레티클 · Pellicle · 노광필드 · Main Chip &amp; Scribe Lane 배열 표시</span>
       </label>
-      <div class="row" style="justify-content:space-between;margin-top:4px;">
-        <button class="small" onclick="autoFillMcdPitchFromViewer()">열린 칩 크기로 Pitch 자동 맞춤</button>
+      <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:4px;">
+        <div class="row" style="gap:6px;">
+          <button class="small" onclick="autoFillMcdPitchFromViewer()">열린 칩 크기 가져오기</button>
+          <button class="small" onclick="autoMaxMcdArray()">노광 필드 최대 배열</button>
+        </div>
         <div class="row" style="gap:6px;">
           <button class="primary" onclick="applyMcdOverlay()">캔버스에 적용</button>
           <button class="success" onclick="exportMcdJobDeck()">Job Deck (.jb) 생성</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Maskshop Delivery: CD Map Guide Modal (Job Deck / GDS Reference) -->
+<div id="cdGuideModal" class="modal-bg hidden" onclick="if(event.target===this) closeCdGuideModal()">
+  <div class="modal" style="max-width:920px;max-height:90vh;overflow-y:auto;">
+    <div class="card-title">
+      <span>CD Map Guide — 마스크샵 전달용 CD 측정 좌표 &amp; 확대 위치 가이드</span>
+      <button class="small" onclick="closeCdGuideModal()">닫기</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;font-size:12px;">
+      <div class="muted">열린 <b>Job Deck (.jb)</b> 또는 <b>GDS / OASIS</b>를 기준으로 마스크샵에 전달할 CD 측정 좌표와 포인트별 확대 레이아웃 스냅샷 가이드(HTML/PDF 인쇄용) 및 CSV를 생성합니다.</div>
+      <div class="grid-4">
+        <label class="field">제품명 (Product)
+          <input id="cdProduct" type="text" value="DBH_PRODUCT_A" />
+        </label>
+        <label class="field">Layer / Mask Name
+          <input id="cdLayerName" type="text" value="L1:0" />
+        </label>
+        <label class="field">기준 DB 모드 (Reference)
+          <select id="cdRefMode" onchange="renderCdSitesTable()">
+            <option value="jobdeck">Job Deck 기준 (Mask 4X/5X)</option>
+            <option value="gds" selected>GDS / OASIS 기준 (Wafer 1X)</option>
+          </select>
+        </label>
+        <label class="field">원점 기준 (Origin)
+          <select id="cdOriginMode" onchange="renderCdSitesTable()">
+            <option value="asis" selected>원본 좌표 그대로 (As-Is)</option>
+            <option value="center">Center (0, 0) 기준</option>
+            <option value="ll">Lower-Left (0, 0) 기준</option>
+          </select>
+        </label>
+        <label class="field">마스크 배율 (Scale)
+          <select id="cdScale" onchange="renderCdSitesTable()">
+            <option value="4" selected>4X (ASML Reticle)</option>
+            <option value="5">5X (Stepper)</option>
+            <option value="1">1X (변환 없음)</option>
+          </select>
+        </label>
+        <label class="field">반전 (Mirror)
+          <select id="cdMirror" onchange="renderCdSitesTable()">
+            <option value="none" selected>None</option>
+            <option value="x">Mirror X</option>
+            <option value="y">Mirror Y</option>
+            <option value="xy">Mirror XY</option>
+          </select>
+        </label>
+        <label class="field">기본 스냅샷 FOV (µm)
+          <input id="cdDefaultFov" type="number" step="1" min="1" value="10" />
+        </label>
+        <label class="field">기본 Tolerance (±nm)
+          <input id="cdDefaultTol" type="number" step="0.5" min="0" value="5" />
+        </label>
+      </div>
+
+      <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;padding:7px 9px;background:#0d1322;border:1px solid var(--border);border-radius:7px;">
+        <div class="row" style="gap:5px;flex-wrap:wrap;">
+          <span class="muted" style="font-size:11px;">자동 균일 배치:</span>
+          <button class="small" onclick="autoSampleCdSites(5)">5-Pt</button>
+          <button class="small" onclick="autoSampleCdSites(9)">9-Pt (3×3)</button>
+          <button class="small" onclick="autoSampleCdSites(13)">13-Pt</button>
+          <button class="small" onclick="autoSampleCdSites(25)">25-Pt (5×5)</button>
+          <button class="small primary" onclick="importCdSitesFromMarkers()">마커 → CD 변환</button>
+          <button class="small" onclick="addManualCdSite()">+ 수동 행 추가</button>
+        </div>
+        <button class="danger small" onclick="clearCdSites()">목록 비우기</button>
+      </div>
+
+      <div style="overflow-x:auto;max-height:290px;overflow-y:auto;border:1px solid var(--border);border-radius:7px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Site</th>
+              <th>Category</th>
+              <th>DB X (µm)</th>
+              <th>DB Y (µm)</th>
+              <th>출고 좌표 (µm)</th>
+              <th>Dir</th>
+              <th>Tone</th>
+              <th>Target (nm)</th>
+              <th>±Tol</th>
+              <th>FOV</th>
+              <th>Note</th>
+              <th>작업</th>
+            </tr>
+          </thead>
+          <tbody id="cdSitesBody">
+            <tr><td colspan="12" class="muted" style="text-align:center;padding:14px;">측정 결과에서 [+ CD]를 누르거나 위 자동 배치(5/9/13/25-Pt) · 마커 변환을 클릭하세요.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="row" style="justify-content:space-between;margin-top:4px;">
+        <span class="muted" style="font-size:11px;">* <code>CD_Map_Guide.html</code>은 전체 위치 맵 + 포인트별 확대 스냅샷(빨간 측정 화살표)이 포함되어 브라우저에서 바로 PDF로 인쇄할 수 있습니다.</span>
+        <div class="row" style="gap:6px;">
+          <button class="primary" onclick="exportCdGuideCsv()">CD_Guide_Coords.csv 저장</button>
+          <button class="success" onclick="exportCdGuideHtml()">CD_Map_Guide.html 저장</button>
         </div>
       </div>
     </div>
@@ -1795,18 +1942,23 @@ function setTool(t) {
   snapPreview = null;
   boxZoomStart = null;
   boxZoomCur = null;
-  for (const id of ["pan", "boxzoom", "ruler", "ruler45", "corner", "c2e", "edge", "angle"]) {
-    document.getElementById("tool_" + id).classList.toggle("active", id === t);
+  for (const id of ["pan", "boxzoom", "inspect", "ruler", "ruler45", "corner", "c2e", "edge", "angle", "marker"]) {
+    const el = document.getElementById("tool_" + id);
+    if (el) el.classList.toggle("active", id === t);
   }
+  const mBtn = document.getElementById("btnMarkerMode");
+  if (mBtn) mBtn.classList.toggle("primary", t === "marker");
   const hints = {
     boxzoom: "좌드래그 위→아래: 확대 / 아래→위: 축소 · 우드래그: 이동 · 휠: 줌",
     pan: "좌/우드래그: 이동 · 휠: 줌 · [Z] 줌 모드 · [F] 전체맞춤",
+    inspect: "도형을 클릭하면 Layer·크기·면적·좌표 속성을 확인합니다 (ESC: 취소)",
     ruler: "시작점과 끝점을 차례로 클릭하세요 (ESC: 취소)",
     ruler45: "시작점 클릭 후 0°/45°/90°/135° 방향으로 스냅됩니다",
     corner: "도형 꼭짓점에 가까이 대면 자동 스냅됩니다 (2점 클릭)",
     c2e: "1) 도형 꼭짓점(코너) 클릭 → 2) 대상 변(엣지) 클릭 (수직 거리 측정)",
     edge: "첫 번째 엣지 클릭 → 두 번째 엣지 클릭 (수직 거리 측정)",
-    angle: "첫 번째 점 → 꼭짓점(중심) → 세 번째 점 클릭 (3점 각도)"
+    angle: "첫 번째 점 → 꼭짓점(중심) → 세 번째 점 클릭 (3점 각도)",
+    marker: "캔버스에서 원하는 위치를 좌클릭해 마커를 찍으세요 (꼭짓점 자동 스냅 · ESC: 해제)"
   };
   document.getElementById("toolHint").textContent = hints[t] || "";
   canvas.style.cursor = (t === "pan") ? "grab" : "crosshair";
@@ -1837,6 +1989,11 @@ function clearAllOverlayLayers() {
   overlayLayers = [];
   collapsedGroups = {};
   densityGrid = null;
+  if (typeof cellHierarchies !== "undefined") {
+    cellHierarchies = [];
+    selectedCellHighlight = null;
+    if (typeof renderCellHierarchyTree === "function") renderCellHierarchyTree();
+  }
   renderLayerSidebar();
   recalcDensity();
   renderCanvas();
@@ -2338,8 +2495,11 @@ function renderMeasurementsList() {
   }
   el.innerHTML = measurements.map((m, idx) => `
     <div class="meas-item">
-      <span>${esc(m.label)}</span>
-      <button class="danger small" onclick="measurements.splice(${idx},1); renderMeasurementsList(); renderCanvas();">×</button>
+      <span style="flex:1;">${esc(m.label)}</span>
+      <div class="row" style="gap:3px;">
+        ${m.type === "ruler" ? `<button class="primary small" style="padding:1px 5px;font-size:10px;" onclick="addCdSiteFromMeasurement(${idx})" title="이 측정 좌표·폭을 CD Map Guide 포인트로 등록">+ CD</button>` : ""}
+        <button class="danger small" onclick="measurements.splice(${idx},1); renderMeasurementsList(); renderCanvas();">×</button>
+      </div>
     </div>`).join("");
 }
 
@@ -2679,30 +2839,47 @@ function renderCanvas() {
       ctx.stroke();
     }
 
-    // 5. Step-and-Repeat Die Array (Cols x Rows)
+    // 5. Step-and-Repeat Die Array (Outer: Pitch with Scribe Lane, Inner: Main Chip)
     const cols = Math.max(1, mcdConfig.cols | 0);
     const rows = Math.max(1, mcdConfig.rows | 0);
     const px = Math.max(1, mcdConfig.pitchX);
     const py = Math.max(1, mcdConfig.pitchY);
+    const cw = Math.max(0.5, Math.min(px, mcdConfig.reticleChipW || px));
+    const ch = Math.max(0.5, Math.min(py, mcdConfig.reticleChipH || py));
+    const halfSx = (px - cw) * 0.5;
+    const halfSy = (py - ch) * 0.5;
     const totW = cols * px, totH = rows * py;
     const startX = mcdConfig.offsetX - totW * 0.5;
     const startY = mcdConfig.offsetY - totH * 0.5;
-    ctx.strokeStyle = "rgba(167,139,250,0.85)";
-    ctx.fillStyle = "rgba(167,139,250,0.06)";
-    ctx.lineWidth = 1.1;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const dx0 = startX + c * px, dy0 = startY + r * py;
+        // Outer Pitch boundary (includes Scribe Lane)
         const [sx0, sy1] = worldToScreen(dx0, dy0 + py);
         const [sx1, sy0] = worldToScreen(dx0 + px, dy0);
         const rw = sx1 - sx0, rh = sy0 - sy1;
+        ctx.fillStyle = "rgba(251,191,36,0.06)";
+        ctx.strokeStyle = "rgba(251,191,36,0.55)";
+        ctx.lineWidth = 1.0;
+        ctx.setLineDash([3, 3]);
         ctx.fillRect(sx0, sy1, rw, rh);
         ctx.strokeRect(sx0, sy1, rw, rh);
-        if (rw > 34 && rh > 16) {
+
+        // Inner Main Chip boundary (inset by half Scribe Lane)
+        const [cx0, cy1] = worldToScreen(dx0 + halfSx, dy0 + halfSy + ch);
+        const [cx1, cy0] = worldToScreen(dx0 + halfSx + cw, dy0 + halfSy);
+        const crw = cx1 - cx0, crh = cy0 - cy1;
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(167,139,250,0.12)";
+        ctx.strokeStyle = "rgba(167,139,250,0.9)";
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(cx0, cy1, crw, crh);
+        ctx.strokeRect(cx0, cy1, crw, crh);
+
+        if (crw > 34 && crh > 16) {
           ctx.fillStyle = "#ddd6fe";
           ctx.font = "10px ui-monospace, monospace";
-          ctx.fillText(`(${c + 1},${r + 1})`, sx0 + 4, sy1 + 12);
-          ctx.fillStyle = "rgba(167,139,250,0.06)";
+          ctx.fillText(`(${c + 1},${r + 1})`, cx0 + 4, cy1 + 12);
         }
       }
     }
@@ -2742,6 +2919,68 @@ function renderCanvas() {
       ctx.font = "10.5px ui-monospace, monospace";
       const tag = (m.type === "xor" ? "D" : "M") + (i + 1);
       ctx.fillText(tag, sx + 9, sy - 6);
+      if (isAct && m.bbox && m.bbox.length === 4) {
+        const [bx0, by1] = worldToScreen(m.bbox[0], m.bbox[3]);
+        const [bx1, by0] = worldToScreen(m.bbox[2], m.bbox[1]);
+        ctx.strokeStyle = "#38bdf8";
+        ctx.fillStyle = "rgba(56,189,248,0.16)";
+        ctx.lineWidth = 2.0;
+        ctx.setLineDash([5, 3]);
+        ctx.fillRect(bx0 - 3, by1 - 3, Math.max(6, bx1 - bx0 + 6), Math.max(6, by0 - by1 + 6));
+        ctx.strokeRect(bx0 - 3, by1 - 3, Math.max(6, bx1 - bx0 + 6), Math.max(6, by0 - by1 + 6));
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Highlight selected Cell Hierarchy placement bounding boxes
+  if (typeof selectedCellHighlight !== "undefined" && selectedCellHighlight && selectedCellHighlight.bboxes.length) {
+    const xf = getDbTransformForFile(selectedCellHighlight.source_format, selectedCellHighlight.source_file);
+    ctx.save();
+    ctx.fillStyle = "rgba(250, 204, 21, 0.16)";
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([6, 4]);
+    for (let i = 0; i < selectedCellHighlight.bboxes.length; i++) {
+      const b = selectedCellHighlight.bboxes[i];
+      const wx0 = b[0] * xf.sc + xf.dx, wy0 = b[1] * xf.sc + xf.dy;
+      const wx1 = b[2] * xf.sc + xf.dx, wy1 = b[3] * xf.sc + xf.dy;
+      const [sx0, sy1] = worldToScreen(wx0, wy1);
+      const [sx1, sy0] = worldToScreen(wx1, wy0);
+      const rw = Math.max(4, sx1 - sx0), rh = Math.max(4, sy0 - sy1);
+      ctx.fillRect(sx0, sy1, rw, rh);
+      ctx.strokeRect(sx0, sy1, rw, rh);
+      if (i < 25) {
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#fef08a";
+        ctx.font = "bold 11px ui-monospace, monospace";
+        ctx.fillText(selectedCellHighlight.cellName, sx0 + 4, Math.max(26, sy1 - 4));
+        ctx.fillStyle = "rgba(250, 204, 21, 0.16)";
+        ctx.setLineDash([6, 4]);
+      }
+    }
+    ctx.restore();
+  }
+
+  // CD Map Guide Site Pins (CD01, CD02...)
+  if (typeof cdGuideSites !== "undefined" && cdGuideSites.length) {
+    ctx.save();
+    for (let i = 0; i < cdGuideSites.length; i++) {
+      const s = cdGuideSites[i];
+      const [sx, sy] = worldToScreen(s.x, s.y);
+      if (sx < -24 || sx > w + 24 || sy < -24 || sy > h + 24) continue;
+      ctx.strokeStyle = "#34d399";
+      ctx.fillStyle = "rgba(52,211,153,0.22)";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 7); ctx.lineTo(sx + 7, sy); ctx.lineTo(sx, sy + 7); ctx.lineTo(sx - 7, sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#6ee7b7";
+      ctx.font = "bold 10.5px ui-monospace, monospace";
+      ctx.fillText(s.id, sx + 9, sy + 4);
     }
     ctx.restore();
   }
@@ -2989,9 +3228,11 @@ canvas.addEventListener("mousedown", e => {
   }
   if (e.button !== 0) return;
 
-  // Shift+Click drops a K2 Viewer Bookmark Marker
-  if (e.shiftKey) {
-    addMarkerAt(wx, wy, "", "bookmark");
+  // Marker tool [M] or Shift+Click drops a K2 Viewer Bookmark Marker (with optional corner snap)
+  if (activeTool === "marker" || e.shiftKey) {
+    const mx = snapPreview ? snapPreview.x : wx;
+    const my = snapPreview ? snapPreview.y : wy;
+    addMarkerAt(mx, my, "", "bookmark");
     return;
   }
 
@@ -3120,7 +3361,7 @@ canvas.addEventListener("mousemove", e => {
   } else if (boxZoomStart) {
     boxZoomCur = { sx, sy, wx, wy };
     renderCanvas();
-  } else if (activeTool === "corner" || activeTool === "angle" || (activeTool === "c2e" && pendingPts.length === 0)) {
+  } else if (activeTool === "corner" || activeTool === "angle" || activeTool === "marker" || (activeTool === "c2e" && pendingPts.length === 0)) {
     snapPreview = findNearestVertex(wx, wy, 16);
     renderCanvas();
   } else if (activeTool === "edge" || (activeTool === "c2e" && pendingPts.length === 1)) {
@@ -3141,10 +3382,15 @@ canvas.addEventListener("mouseleave", () => {
   if (document.getElementById("optCrosshair")?.checked || document.getElementById("optRulers")?.checked) renderCanvas();
 });
 
-// CAD Keyboard Shortcuts (active when viewer is visible and not typing in an input)
+// CAD Keyboard Shortcuts (active when viewer is visible and not typing in a text/number input)
 window.addEventListener("keydown", e => {
-  const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  const el = e.target;
+  const tag = (el && el.tagName) ? el.tagName.toUpperCase() : "";
+  if (tag === "TEXTAREA" || tag === "SELECT") return;
+  if (tag === "INPUT") {
+    const itype = (el.type || "text").toLowerCase();
+    if (!["checkbox", "range", "radio", "button", "color", "file"].includes(itype)) return;
+  }
   if (document.getElementById("viewViewer").classList.contains("hidden")) return;
 
   const k = e.key.toLowerCase();
@@ -3155,7 +3401,7 @@ window.addEventListener("keydown", e => {
     return;
   }
   if (k === "z") { setTool("boxzoom"); e.preventDefault(); }
-  else if (k === "p" || k === "m") { setTool("pan"); e.preventDefault(); }
+  else if (k === "p") { setTool("pan"); e.preventDefault(); }
   else if (k === "q") { setTool("inspect"); e.preventDefault(); }
   else if (k === "r") { setTool("ruler"); e.preventDefault(); }
   else if (k === "4") { setTool("ruler45"); e.preventDefault(); }
@@ -3177,6 +3423,8 @@ window.addEventListener("keydown", e => {
     const el = document.getElementById("optFill"); el.checked = !el.checked; renderCanvas(); e.preventDefault();
   } else if (k === "g") {
     const el = document.getElementById("optCrosshair"); if (el) { el.checked = !el.checked; renderCanvas(); } e.preventDefault();
+  } else if (k === "m") {
+    setTool("marker"); e.preventDefault();
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
     const step = (canvas.clientWidth * 0.12) / cam.scale;
     if (e.key === "ArrowLeft") cam.x -= step;
@@ -3197,6 +3445,7 @@ async function uploadOverlayFiles(fileList) {
     });
     const data = await resp.json();
     if (!resp.ok) { alert(`${f.name} 로드 오류: ${data.error}`); continue; }
+    if (data.hierarchy) registerCellHierarchy(data.hierarchy);
     appendOverlayLayers(data.layers, true);
   }
 }
@@ -3207,6 +3456,7 @@ async function addOverlayByPath() {
   const resp = await fetch("/api/overlay-path", { method: "POST", body: p });
   const data = await resp.json();
   if (!resp.ok) { alert("경로 로드 오류: " + data.error); return; }
+  if (data.hierarchy) registerCellHierarchy(data.hierarchy);
   appendOverlayLayers(data.layers, true);
 }
 
@@ -3403,7 +3653,7 @@ function navJumpOrigin() {
 }
 
 // Panel Tile-Grid Layout & Cross-Dock (Right <-> Bottom) Drag-and-Drop
-const DEFAULT_PANEL_ORDER = ["nav", "density", "layers", "measurements"];
+const DEFAULT_PANEL_ORDER = ["nav", "layers", "density", "measurements"];
 
 function getAllDraggablePanelsMap() {
   const map = {};
@@ -3428,7 +3678,13 @@ function syncDockStates(skipSave) {
   grid.classList.toggle("right-empty", rightPanels.length === 0);
 
   if (sel) {
-    if (rightPanels.length === 0 && bottomPanels.length > 0) {
+    const rightIds = rightPanels.map(el => el.getAttribute("data-panel-id"));
+    const isPinnedRightBottomGrid =
+      bottomPanels.length > 0 &&
+      rightIds.length === 2 &&
+      rightIds.includes("nav") &&
+      rightIds.includes("layers");
+    if ((rightPanels.length === 0 && bottomPanels.length > 0) || isPinnedRightBottomGrid) {
       sel.value = "bottom-grid";
     } else if (bottomPanels.length > 0 && rightPanels.length > 0) {
       sel.value = "custom";
@@ -3471,7 +3727,15 @@ function setPanelLayout(mode, silent) {
 
   if (valid === "bottom-grid") {
     rightDock.classList.remove("grid-tiles");
-    allPanels.forEach(p => bottomDock.appendChild(p));
+    const map = getAllDraggablePanelsMap();
+    // Keep Navigation & Layer Info docked on the right; move remaining panels to bottom tile grid
+    ["nav", "layers"].forEach(pid => {
+      if (map[pid]) rightDock.appendChild(map[pid]);
+    });
+    allPanels.forEach(p => {
+      const pid = p.getAttribute("data-panel-id");
+      if (pid !== "nav" && pid !== "layers") bottomDock.appendChild(p);
+    });
   } else {
     rightDock.classList.toggle("grid-tiles", valid === "right-2");
     allPanels.forEach(p => rightDock.appendChild(p));
@@ -3649,117 +3913,257 @@ function closeXorModal() {
   document.getElementById("xorModal")?.classList.add("hidden");
 }
 
+let lastXorLayerIds = [];
+
 function clearXorOverlay() {
   xorOverlay = null;
+  lastXorLayerIds = [];
+  overlayLayers = overlayLayers.filter(L => (L.source_format || "").toLowerCase() !== "xor");
   viewerMarkers = viewerMarkers.filter(m => m.type !== "xor");
   if (activeMarkerIdx >= viewerMarkers.length) activeMarkerIdx = viewerMarkers.length - 1;
+  renderLayerSidebar();
+  recalcDensity();
   renderMarkerList();
   renderCanvas();
-  const box = document.getElementById("xorSummaryBox");
-  if (box) box.classList.add("hidden");
+  document.getElementById("xorSummaryBox")?.classList.add("hidden");
+  document.getElementById("xorExportRow")?.classList.add("hidden");
 }
 
-function rasterizeLayerOffscreen(L, bbox, res) {
-  const c = document.createElement("canvas");
-  c.width = res;
-  c.height = res;
-  const g = c.getContext("2d");
-  const bw = Math.max(1e-6, bbox[2] - bbox[0]);
-  const bh = Math.max(1e-6, bbox[3] - bbox[1]);
-  const sx = res / bw;
-  const sy = res / bh;
-  g.fillStyle = "#ffffff";
-  for (const s of (L.shapes || [])) {
-    if (s.length < 7) continue;
-    g.beginPath();
-    g.moveTo((s[1] - bbox[0]) * sx, res - (s[2] - bbox[1]) * sy);
-    for (let i = 3; i + 1 < s.length; i += 2) {
-      g.lineTo((s[i] - bbox[0]) * sx, res - (s[i + 1] - bbox[1]) * sy);
-    }
-    g.closePath();
-    g.fill();
-  }
-  return g.getImageData(0, 0, res, res).data;
-}
-
-function runLayerXor() {
+async function runLayerXor() {
   const idxA = parseInt(document.getElementById("xorLayerA")?.value || "0", 10);
   const idxB = parseInt(document.getElementById("xorLayerB")?.value || "1", 10);
-  const res = parseInt(document.getElementById("xorResolution")?.value || "1024", 10);
   const LA = overlayLayers[idxA], LB = overlayLayers[idxB];
   if (!LA || !LB) return;
 
-  const bA = LA.bbox_um || [0, 0, 1, 1];
-  const bB = LB.bbox_um || [0, 0, 1, 1];
-  const minX = Math.min(bA[0], bB[0]), minY = Math.min(bA[1], bB[1]);
-  const maxX = Math.max(bA[2], bB[2]), maxY = Math.max(bA[3], bB[3]);
-  const padX = Math.max(1e-4, (maxX - minX) * 0.01);
-  const padY = Math.max(1e-4, (maxY - minY) * 0.01);
-  const bbox = [minX - padX, minY - padY, maxX + padX, maxY + padY];
+  const outLayer = parseInt(document.getElementById("xorOutLayer")?.value || "999", 10);
+  const outDt = parseInt(document.getElementById("xorOutDt")?.value || "0", 10);
+  const split = document.getElementById("xorSplitMode")?.value || "0";
 
-  const dataA = rasterizeLayerOffscreen(LA, bbox, res);
-  const dataB = rasterizeLayerOffscreen(LB, bbox, res);
+  const qs = new URLSearchParams({
+    a: String(LA.id),
+    b: String(LB.id),
+    layer: String(isFinite(outLayer) ? outLayer : 999),
+    dt: String(isFinite(outDt) ? outDt : 0),
+    split,
+    dx_a: String(LA.shiftX || 0),
+    dy_a: String(LA.shiftY || 0),
+    sc_a: String(LA.scaleFactor || 1),
+    dx_b: String(LB.shiftX || 0),
+    dy_b: String(LB.shiftY || 0),
+    sc_b: String(LB.scaleFactor || 1)
+  });
 
-  const outCanvas = document.createElement("canvas");
-  outCanvas.width = res;
-  outCanvas.height = res;
-  const outCtx = outCanvas.getContext("2d");
-  const outImg = outCtx.createImageData(res, res);
-  const out = outImg.data;
+  const resp = await fetch("/api/xor-layers?" + qs.toString(), { method: "POST" });
+  const data = await resp.json();
+  if (!resp.ok) {
+    alert("도형 XOR 연산 오류: " + (data.error || resp.status));
+    return;
+  }
 
-  let both = 0, aOnly = 0, bOnly = 0;
-  const bucketN = 32;
-  const buckets = new Map();
-  const bw = bbox[2] - bbox[0], bh = bbox[3] - bbox[1];
+  // Remove previous XOR layers & XOR markers before adding new result
+  overlayLayers = overlayLayers.filter(L => (L.source_format || "").toLowerCase() !== "xor");
+  viewerMarkers = viewerMarkers.filter(m => m.type !== "xor");
+  lastXorLayerIds = data.created_ids || [];
 
-  for (let py = 0; py < res; py++) {
-    for (let px = 0; px < res; px++) {
-      const p = (py * res + px) * 4;
-      const onA = dataA[p + 3] > 64;
-      const onB = dataB[p + 3] > 64;
-      if (onA && onB) {
-        both++;
-      } else if (onA && !onB) {
-        aOnly++;
-        out[p] = 244; out[p + 1] = 63; out[p + 2] = 94; out[p + 3] = 230; // Red
-        const bk = ((py * bucketN / res) | 0) * bucketN + ((px * bucketN / res) | 0);
-        if (!buckets.has(bk)) buckets.set(bk, { px, py, kind: "A-only" });
-      } else if (!onA && onB) {
-        bOnly++;
-        out[p] = 217; out[p + 1] = 70; out[p + 2] = 239; out[p + 3] = 230; // Magenta
-        const bk = ((py * bucketN / res) | 0) * bucketN + ((px * bucketN / res) | 0);
-        if (!buckets.has(bk)) buckets.set(bk, { px, py, kind: "B-only" });
+  const newLayers = (data.overlay && data.overlay.layers) ? data.overlay.layers : [];
+  if (newLayers.length) {
+    appendOverlayLayers(newLayers, false);
+    // Color XOR layers distinctly (Red / Magenta)
+    const xorColors = ["#f43f5e", "#d946ef"];
+    let ci = 0;
+    for (const L of overlayLayers) {
+      if ((L.source_format || "").toLowerCase() === "xor") {
+        L.color = xorColors[ci % xorColors.length];
+        L.opacity = 0.65;
+        ci++;
       }
     }
+    renderLayerSidebar();
   }
-  outCtx.putImageData(outImg, 0, 0);
-  xorOverlay = { canvas: outCanvas, bbox, res, both, aOnly, bOnly };
 
-  // Replace previous XOR markers with newly found diff clusters (max 100)
-  viewerMarkers = viewerMarkers.filter(m => m.type !== "xor");
-  let added = 0;
-  for (const [, v] of buckets) {
-    if (added >= 100) break;
-    const wx = bbox[0] + (v.px + 0.5) / res * bw;
-    const wy = bbox[1] + (res - 0.5 - v.py) / res * bh;
-    viewerMarkers.push({ x: wx, y: wy, label: `XOR ${v.kind}`, type: "xor" });
-    added++;
+  const marks = data.markers || [];
+  for (const m of marks) {
+    viewerMarkers.push({ x: m.x, y: m.y, bbox: m.bbox || null, label: `XOR ${m.kind}`, type: "xor" });
   }
-  if (added > 0) activeMarkerIdx = viewerMarkers.length - added;
+  if (marks.length > 0) activeMarkerIdx = viewerMarkers.length - marks.length;
   renderMarkerList();
 
-  const union = both + aOnly + bOnly;
-  const matchPct = union > 0 ? (both / union * 100.0) : 100.0;
+  const totalDiff = data.total_diff_count || 0;
+  const totalArea = Number(data.total_diff_area_um2 || 0);
   const box = document.getElementById("xorSummaryBox");
   if (box) {
-    box.innerHTML = `
-      <span class="badge ${aOnly + bOnly === 0 ? "ok" : "warn"}">Match: ${matchPct.toFixed(3)}%</span>
-      <span>A만 존재(빨강): <b>${aOnly.toLocaleString()} px</b></span>
-      <span>B만 존재(마젠타): <b>${bOnly.toLocaleString()} px</b></span>
-      <span>차이 마커: <b>${added}개</b></span>`;
+    box.innerHTML = totalDiff === 0
+      ? `<span class="badge ok">✓ 100% 일치 (차이 도형 0개)</span><span>두 레이어의 도형이 기하학적으로 완전히 동일합니다.</span>`
+      : `<span class="badge warn">차이 도형: ${totalDiff.toLocaleString()}개</span>
+         <span>총 차이 면적: <b>${totalArea.toFixed(4)} µm²</b></span>
+         <span>A-only: <b>${data.a_only_count}개</b> (${Number(data.a_only_area_um2).toFixed(3)} µm²)</span>
+         <span>B-only: <b>${data.b_only_count}개</b> (${Number(data.b_only_area_um2).toFixed(3)} µm²)</span>`;
     box.classList.remove("hidden");
   }
+  const expRow = document.getElementById("xorExportRow");
+  if (expRow) expRow.classList.toggle("hidden", lastXorLayerIds.length === 0);
   renderCanvas();
+}
+
+async function exportXorResult(fmt) {
+  if (!lastXorLayerIds.length) {
+    alert("저장할 XOR 결과 레이어가 없습니다. (차이 도형이 0개이거나 XOR 미실행)");
+    return;
+  }
+  const isGds = (fmt === "gds");
+  const outName = isGds ? "xor_result.gds" : "xor_result.oas";
+  const endpoint = isGds ? "/api/export-gds" : "/api/export-oas";
+  const qs = new URLSearchParams({
+    ids: lastXorLayerIds.join(","),
+    cell: "XOR_RESULT_TOP",
+    name: outName,
+    scale: "1"
+  });
+  const resp = await fetch(endpoint + "?" + qs.toString(), { method: "POST" });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    alert("XOR 저장 실패: " + (err.error || resp.status));
+    return;
+  }
+  const blob = await resp.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = outName;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ==================== CELL HIERARCHY TREE (GDS / OASIS) ====================
+let cellHierarchies = [];
+let selectedCellHighlight = null;
+let collapsedCells = {};
+
+function switchLayerCellTab(tab) {
+  const isCells = (tab === "cells");
+  document.getElementById("overlayLayerList")?.classList.toggle("hidden", isCells);
+  document.getElementById("cellHierarchyList")?.classList.toggle("hidden", !isCells);
+  document.getElementById("tabBtnLayers")?.classList.toggle("primary", !isCells);
+  document.getElementById("tabBtnCells")?.classList.toggle("primary", isCells);
+}
+
+function getDbTransformForFile(sourceFormat, sourceFile) {
+  for (const L of overlayLayers) {
+    if ((L.source_format || "") === (sourceFormat || "") && (L.source_file || "") === (sourceFile || "")) {
+      return { dx: L.shiftX || 0, dy: L.shiftY || 0, sc: L.scaleFactor || 1 };
+    }
+  }
+  return { dx: 0, dy: 0, sc: 1 };
+}
+
+function registerCellHierarchy(h) {
+  if (!h || !h.cells) return;
+  const idx = cellHierarchies.findIndex(x => x.source_file === h.source_file && x.source_format === h.source_format);
+  if (idx >= 0) cellHierarchies[idx] = h;
+  else cellHierarchies.push(h);
+  renderCellHierarchyTree();
+}
+
+function toggleCellNode(key, ev) {
+  if (ev) ev.stopPropagation();
+  collapsedCells[key] = !collapsedCells[key];
+  renderCellHierarchyTree();
+}
+
+function clearCellHighlight() {
+  selectedCellHighlight = null;
+  document.getElementById("btnClearCellHl")?.classList.add("hidden");
+  renderCellHierarchyTree();
+  renderCanvas();
+}
+
+function selectCellInTree(hIdx, cellName) {
+  const h = cellHierarchies[hIdx];
+  if (!h || !h.cells || !h.cells[cellName]) return;
+  if (selectedCellHighlight && selectedCellHighlight.source_file === h.source_file && selectedCellHighlight.cellName === cellName) {
+    clearCellHighlight();
+    return;
+  }
+  const c = h.cells[cellName];
+  selectedCellHighlight = {
+    source_file: h.source_file,
+    source_format: h.source_format,
+    cellName,
+    bboxes: c.bboxes || []
+  };
+  document.getElementById("btnClearCellHl")?.classList.remove("hidden");
+  renderCellHierarchyTree();
+
+  // Auto-zoom to show the selected cell's placement bounding box(es)
+  if (selectedCellHighlight.bboxes.length) {
+    const xf = getDbTransformForFile(h.source_format, h.source_file);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const b of selectedCellHighlight.bboxes) {
+      minX = Math.min(minX, b[0] * xf.sc + xf.dx);
+      minY = Math.min(minY, b[1] * xf.sc + xf.dy);
+      maxX = Math.max(maxX, b[2] * xf.sc + xf.dx);
+      maxY = Math.max(maxY, b[3] * xf.sc + xf.dy);
+    }
+    if (isFinite(minX)) {
+      const rect = canvas.getBoundingClientRect();
+      const cw = Math.max(1.0, (maxX - minX) * 1.45);
+      const ch = Math.max(1.0, (maxY - minY) * 1.45);
+      cam.x = 0.5 * (minX + maxX);
+      cam.y = 0.5 * (minY + maxY);
+      cam.scale = Math.max(1e-4, Math.min(2000, Math.min(rect.width / cw, rect.height / ch)));
+    }
+  }
+  renderCanvas();
+}
+
+function renderCellHierarchyTree() {
+  const el = document.getElementById("cellHierarchyList");
+  const badge = document.getElementById("cellCountBadge");
+  let totalCells = 0;
+  for (const h of cellHierarchies) totalCells += Object.keys(h.cells || {}).length;
+  if (badge) badge.textContent = String(totalCells);
+  if (!el) return;
+  if (!cellHierarchies.length) {
+    el.innerHTML = `<div class="muted">GDS 또는 OASIS 파일을 열면 Cell 계층 구조(트리)가 표시됩니다. 셀을 클릭하면 도면 위치가 하이라이트됩니다.</div>`;
+    return;
+  }
+
+  let html = "";
+  cellHierarchies.forEach((h, hIdx) => {
+    const fmtTag = (h.source_format || "gds").toUpperCase();
+    html += `<div style="background:#0d1322;border:1px solid var(--border);border-radius:6px;padding:6px;margin-bottom:4px;">
+      <div style="font-weight:700;color:var(--accent);font-size:11px;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(h.source_file)}">
+        <span class="badge" style="font-size:9.5px;margin-right:4px;">${esc(fmtTag)}</span>${esc(h.source_file)}
+      </div>`;
+
+    const renderNode = (cellName, depth, pathKey, refCount) => {
+      const c = h.cells[cellName];
+      if (!c || depth > 24) return "";
+      const hasKids = (c.children && c.children.length > 0);
+      const isCol = !!collapsedCells[pathKey];
+      const isSel = !!(selectedCellHighlight && selectedCellHighlight.source_file === h.source_file && selectedCellHighlight.cellName === cellName);
+      const pad = depth * 12;
+      const toggleIcon = hasKids ? (isCol ? "▸" : "▾") : "•";
+      const countTxt = refCount > 1 ? ` ×${refCount}` : "";
+      let out = `<div onclick="selectCellInTree(${hIdx}, '${esc(cellName).replace(/'/g, "\\'")}')" style="display:flex;align-items:center;gap:4px;padding:2px 5px 2px ${4 + pad}px;border-radius:4px;cursor:pointer;background:${isSel ? "rgba(250,204,21,0.20)" : "transparent"};border:1px solid ${isSel ? "#fde047" : "transparent"};">
+        <span onclick="${hasKids ? `toggleCellNode('${esc(pathKey).replace(/'/g, "\\'")}', event)` : ""}" style="width:12px;text-align:center;color:${hasKids ? "#38bdf8" : "#64748b"};font-family:monospace;">${toggleIcon}</span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace;color:${isSel ? "#fef08a" : "#e2e8f0"};" title="${esc(cellName)}">${esc(cellName)}<span style="color:#a78bfa;">${countTxt}</span></span>
+        <span class="muted" style="font-size:10px;white-space:nowrap;">${c.instances}i·${c.shapes}s</span>
+      </div>`;
+      if (hasKids && !isCol) {
+        for (const ch of c.children) {
+          out += renderNode(ch.name, depth + 1, `${pathKey}/${ch.name}`, ch.count || 1);
+        }
+      }
+      return out;
+    };
+
+    const roots = (h.roots && h.roots.length) ? h.roots : Object.keys(h.cells).slice(0, 1);
+    for (const r of roots) {
+      html += renderNode(r, 0, `${hIdx}:${r}`, 1);
+    }
+    html += `</div>`;
+  });
+  el.innerHTML = html;
 }
 
 function addMarkerAt(wx, wy, label, type) {
@@ -3771,10 +4175,44 @@ function addMarkerAt(wx, wy, label, type) {
   renderCanvas();
 }
 
+function toggleMarkerMode() {
+  if (activeTool === "marker") setTool("boxzoom");
+  else setTool("marker");
+}
+
+function addMarkerAtInputCoord() {
+  const gx = parseFloat(document.getElementById("navGotoX")?.value || "0");
+  const gy = parseFloat(document.getElementById("navGotoY")?.value || "0");
+  if (!isFinite(gx) || !isFinite(gy)) {
+    alert("유효한 X, Y 좌표를 입력하세요.");
+    return;
+  }
+  addMarkerAt(gx, gy, "", "bookmark");
+  jumpToMarker(viewerMarkers.length - 1);
+}
+
+function renameMarker(idx, ev) {
+  if (ev) ev.stopPropagation();
+  const m = viewerMarkers[idx];
+  if (!m) return;
+  const next = prompt("마커 이름(라벨)을 입력하세요:", m.label || "");
+  if (next === null) return;
+  m.label = next.trim() || m.label;
+  renderMarkerList();
+  renderCanvas();
+}
+
+function removeMarker(idx, ev) {
+  if (ev) ev.stopPropagation();
+  if (idx < 0 || idx >= viewerMarkers.length) return;
+  viewerMarkers.splice(idx, 1);
+  if (activeMarkerIdx >= viewerMarkers.length) activeMarkerIdx = viewerMarkers.length - 1;
+  renderMarkerList();
+  renderCanvas();
+}
+
 function addCurrentBookmark() {
-  const rect = canvas.getBoundingClientRect();
-  const [wx, wy] = screenToWorld(rect.width * 0.5, rect.height * 0.5);
-  addMarkerAt(wx, wy, "", "bookmark");
+  toggleMarkerMode();
 }
 
 function renderMarkerList() {
@@ -3783,17 +4221,19 @@ function renderMarkerList() {
   const el = document.getElementById("markerList");
   if (!el) return;
   if (!viewerMarkers.length) {
-    el.innerHTML = `<div class="muted" style="font-size:11px;">Shift+클릭 또는 XOR 비교 시 마커가 표시됩니다.</div>`;
+    el.innerHTML = `<div class="muted" style="font-size:11px;">[+ 찍기[M]] 후 캔버스를 클릭하거나 좌표핀·Shift+클릭으로 마커를 찍으세요.</div>`;
     return;
   }
   el.innerHTML = viewerMarkers.map((m, i) => {
     const isAct = (i === activeMarkerIdx);
     const tag = (m.type === "xor" ? "D" : "M") + (i + 1);
     const col = m.type === "xor" ? "#f43f5e" : "#facc15";
-    return `<div onclick="jumpToMarker(${i})" style="display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:4px;cursor:pointer;font-size:11px;background:${isAct ? "rgba(56,189,248,0.18)" : "#0d1322"};border:1px solid ${isAct ? "#38bdf8" : "rgba(38,50,72,0.7)"};">
+    return `<div onclick="jumpToMarker(${i})" style="display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:4px;cursor:pointer;font-size:11px;background:${isAct ? "rgba(56,189,248,0.18)" : "#0d1322"};border:1px solid ${isAct ? "#38bdf8" : "rgba(38,50,72,0.7)"};">
       <b style="color:${col};font-family:monospace;">${tag}</b>
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.label)}</span>
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(m.label)}">${esc(m.label)}</span>
       <span class="muted" style="font-family:monospace;font-size:10px;">(${m.x.toFixed(1)}, ${m.y.toFixed(1)})</span>
+      <button class="small" style="padding:0 4px;font-size:10px;line-height:1.4;" onclick="renameMarker(${i}, event)" title="이름 변경">✎</button>
+      <button class="danger small" style="padding:0 4px;font-size:10px;line-height:1.4;" onclick="removeMarker(${i}, event)" title="마커 삭제">×</button>
     </div>`;
   }).join("");
 }
@@ -3802,9 +4242,17 @@ function jumpToMarker(idx) {
   if (idx < 0 || idx >= viewerMarkers.length) return;
   activeMarkerIdx = idx;
   const m = viewerMarkers[idx];
+  cam.x = m.x;
+  cam.y = m.y;
   const rect = canvas.getBoundingClientRect();
-  cam.x = rect.width * 0.5 - m.x * cam.scale;
-  cam.y = rect.height * 0.5 + m.y * cam.scale;
+  if (m.bbox && m.bbox.length === 4) {
+    const spanW = Math.max(1.5, (m.bbox[2] - m.bbox[0]) * 4.5);
+    const spanH = Math.max(1.5, (m.bbox[3] - m.bbox[1]) * 4.5);
+    cam.scale = Math.max(1.0, Math.min(2000, Math.min(rect.width / spanW, rect.height / spanH)));
+  } else {
+    const minInspectScale = Math.min(rect.width, rect.height) / 15.0;
+    if (cam.scale < minInspectScale) cam.scale = Math.min(2000, minInspectScale);
+  }
   const gx = document.getElementById("navGotoX"), gy = document.getElementById("navGotoY");
   if (gx) gx.value = m.x.toFixed(3);
   if (gy) gy.value = m.y.toFixed(3);
@@ -3886,28 +4334,40 @@ function captureCanvasPng() {
 let mcdConfig = {
   showFrame: false,
   preset: "asml4x",
+  unitMode: "wafer1x",
+  scale: 4,
   fieldW: 104000,
   fieldH: 132000,
   fieldLabel: "ASML 4X Field (104×132 mm)",
   patternFile: "MASK_CHIP_01.01",
-  cols: 3,
-  rows: 4,
-  pitchX: 20000,
-  pitchY: 25000,
+  chipW: 5000,
+  chipH: 6000,
+  scribeX: 80,
+  scribeY: 80,
+  reticleChipW: 20000,
+  reticleChipH: 24000,
+  cols: 4,
+  rows: 5,
+  pitchX: 20320,
+  pitchY: 24320,
   offsetX: 0,
   offsetY: 0
 };
 
 function openMcdModal() {
   document.getElementById("mcdPreset").value = mcdConfig.preset;
+  document.getElementById("mcdUnitMode").value = mcdConfig.unitMode;
   document.getElementById("mcdPatternFile").value = mcdConfig.patternFile;
+  document.getElementById("mcdChipW").value = String(mcdConfig.chipW);
+  document.getElementById("mcdChipH").value = String(mcdConfig.chipH);
+  document.getElementById("mcdScribeX").value = String(mcdConfig.scribeX);
+  document.getElementById("mcdScribeY").value = String(mcdConfig.scribeY);
   document.getElementById("mcdCols").value = String(mcdConfig.cols);
   document.getElementById("mcdRows").value = String(mcdConfig.rows);
-  document.getElementById("mcdPitchX").value = String(mcdConfig.pitchX);
-  document.getElementById("mcdPitchY").value = String(mcdConfig.pitchY);
   document.getElementById("mcdOffsetX").value = String(mcdConfig.offsetX);
   document.getElementById("mcdOffsetY").value = String(mcdConfig.offsetY);
   document.getElementById("mcdShowFrame").checked = !!mcdConfig.showFrame;
+  updateMcdCalcPreview();
   document.getElementById("mcdModal")?.classList.remove("hidden");
 }
 
@@ -3919,14 +4379,65 @@ function applyMcdPreset() {
   const p = document.getElementById("mcdPreset")?.value || "asml4x";
   mcdConfig.preset = p;
   if (p === "step5x") {
+    mcdConfig.scale = 5;
     mcdConfig.fieldW = 100000;
     mcdConfig.fieldH = 100000;
     mcdConfig.fieldLabel = "5X Stepper Field (100×100 mm)";
   } else {
+    mcdConfig.scale = 4;
     mcdConfig.fieldW = 104000;
     mcdConfig.fieldH = 132000;
     mcdConfig.fieldLabel = "ASML 4X Field (104×132 mm)";
   }
+}
+
+function syncMcdConfigFromModal() {
+  applyMcdPreset();
+  mcdConfig.unitMode = document.getElementById("mcdUnitMode")?.value || "wafer1x";
+  const mult = (mcdConfig.unitMode === "wafer1x") ? mcdConfig.scale : 1;
+  mcdConfig.patternFile = (document.getElementById("mcdPatternFile")?.value || "MASK_CHIP_01.01").trim();
+  mcdConfig.chipW = Math.max(1, parseFloat(document.getElementById("mcdChipW")?.value || "5000") || 5000);
+  mcdConfig.chipH = Math.max(1, parseFloat(document.getElementById("mcdChipH")?.value || "6000") || 6000);
+  mcdConfig.scribeX = Math.max(0, parseFloat(document.getElementById("mcdScribeX")?.value || "0") || 0);
+  mcdConfig.scribeY = Math.max(0, parseFloat(document.getElementById("mcdScribeY")?.value || "0") || 0);
+  mcdConfig.reticleChipW = mcdConfig.chipW * mult;
+  mcdConfig.reticleChipH = mcdConfig.chipH * mult;
+  mcdConfig.pitchX = (mcdConfig.chipW + mcdConfig.scribeX) * mult;
+  mcdConfig.pitchY = (mcdConfig.chipH + mcdConfig.scribeY) * mult;
+  mcdConfig.cols = Math.max(1, parseInt(document.getElementById("mcdCols")?.value || "1", 10) || 1);
+  mcdConfig.rows = Math.max(1, parseInt(document.getElementById("mcdRows")?.value || "1", 10) || 1);
+  mcdConfig.offsetX = parseFloat(document.getElementById("mcdOffsetX")?.value || "0") || 0;
+  mcdConfig.offsetY = parseFloat(document.getElementById("mcdOffsetY")?.value || "0") || 0;
+  mcdConfig.showFrame = !!document.getElementById("mcdShowFrame")?.checked;
+}
+
+function updateMcdCalcPreview() {
+  syncMcdConfigFromModal();
+  const mult = (mcdConfig.unitMode === "wafer1x") ? mcdConfig.scale : 1;
+  const totW = mcdConfig.cols * mcdConfig.pitchX;
+  const totH = mcdConfig.rows * mcdConfig.pitchY;
+  const maxAbsX = Math.max(Math.abs(mcdConfig.offsetX - totW * 0.5), Math.abs(mcdConfig.offsetX + totW * 0.5));
+  const maxAbsY = Math.max(Math.abs(mcdConfig.offsetY - totH * 0.5), Math.abs(mcdConfig.offsetY + totH * 0.5));
+  const mX = (mcdConfig.fieldW * 0.5 - maxAbsX) / 1000.0;
+  const mY = (mcdConfig.fieldH * 0.5 - maxAbsY) / 1000.0;
+  const okField = (mX >= -1e-6 && mY >= -1e-6);
+  const el = document.getElementById("mcdCalcSummary");
+  if (el) {
+    el.innerHTML = `
+      <span class="badge ${okField ? "ok" : "warn"}">${okField ? "Field PASS" : "OUT-OF-FIELD"} (${mX.toFixed(2)} / ${mY.toFixed(2)} mm)</span>
+      <span><b>Main Chip Pitch (Mask):</b> ${mcdConfig.pitchX.toFixed(2)} × ${mcdConfig.pitchY.toFixed(2)} µm</span>
+      <span><b>Scribe (Mask):</b> ${(mcdConfig.scribeX * mult).toFixed(1)} × ${(mcdConfig.scribeY * mult).toFixed(1)} µm</span>
+      <span><b>Total Shot (${mcdConfig.cols}×${mcdConfig.rows}=${mcdConfig.cols * mcdConfig.rows} dies):</b> ${(totW / 1000).toFixed(2)} × ${(totH / 1000).toFixed(2)} mm</span>`;
+  }
+}
+
+function autoMaxMcdArray() {
+  syncMcdConfigFromModal();
+  const maxC = Math.max(1, Math.floor(mcdConfig.fieldW / Math.max(1, mcdConfig.pitchX)));
+  const maxR = Math.max(1, Math.floor(mcdConfig.fieldH / Math.max(1, mcdConfig.pitchY)));
+  document.getElementById("mcdCols").value = String(maxC);
+  document.getElementById("mcdRows").value = String(maxR);
+  updateMcdCalcPreview();
 }
 
 function autoFillMcdPitchFromViewer() {
@@ -3941,34 +4452,23 @@ function autoFillMcdPitchFromViewer() {
     maxX = Math.max(maxX, L.bbox_um[2]); maxY = Math.max(maxY, L.bbox_um[3]);
   }
   if (isFinite(minX) && maxX > minX && maxY > minY) {
-    document.getElementById("mcdPitchX").value = (maxX - minX).toFixed(3);
-    document.getElementById("mcdPitchY").value = (maxY - minY).toFixed(3);
+    document.getElementById("mcdChipW").value = (maxX - minX).toFixed(3);
+    document.getElementById("mcdChipH").value = (maxY - minY).toFixed(3);
     const firstFile = overlayLayers[0].source_file || "MASK_CHIP_01.01";
     document.getElementById("mcdPatternFile").value = formatMebes12_2(firstFile, 0);
+    updateMcdCalcPreview();
   }
-}
-
-function syncMcdConfigFromModal() {
-  applyMcdPreset();
-  mcdConfig.patternFile = (document.getElementById("mcdPatternFile")?.value || "MASK_CHIP_01.01").trim();
-  mcdConfig.cols = Math.max(1, parseInt(document.getElementById("mcdCols")?.value || "1", 10));
-  mcdConfig.rows = Math.max(1, parseInt(document.getElementById("mcdRows")?.value || "1", 10));
-  mcdConfig.pitchX = Math.max(1, parseFloat(document.getElementById("mcdPitchX")?.value || "20000"));
-  mcdConfig.pitchY = Math.max(1, parseFloat(document.getElementById("mcdPitchY")?.value || "25000"));
-  mcdConfig.offsetX = parseFloat(document.getElementById("mcdOffsetX")?.value || "0") || 0;
-  mcdConfig.offsetY = parseFloat(document.getElementById("mcdOffsetY")?.value || "0") || 0;
-  mcdConfig.showFrame = !!document.getElementById("mcdShowFrame")?.checked;
 }
 
 function applyMcdOverlay() {
   syncMcdConfigFromModal();
   closeMcdModal();
-  if (mcdConfig.showFrame && !overlayLayers.length) {
+  if (mcdConfig.showFrame) {
     const rect = canvas.getBoundingClientRect();
     const scale = Math.min((rect.width - 80) / 160000, (rect.height - 80) / 160000);
     cam.scale = Math.max(1e-6, scale);
-    cam.x = rect.width * 0.5;
-    cam.y = rect.height * 0.5;
+    cam.x = 0;
+    cam.y = 0;
   }
   renderCanvas();
 }
@@ -3976,6 +4476,7 @@ function applyMcdOverlay() {
 function exportMcdJobDeck() {
   syncMcdConfigFromModal();
   const pat = formatMebes12_2(mcdConfig.patternFile, 0);
+  const mult = (mcdConfig.unitMode === "wafer1x") ? mcdConfig.scale : 1;
   const totW = mcdConfig.cols * mcdConfig.pitchX;
   const totH = mcdConfig.rows * mcdConfig.pitchY;
   const startX = mcdConfig.offsetX - totW * 0.5;
@@ -3983,6 +4484,9 @@ function exportMcdJobDeck() {
   const lines = [
     "# Generated by Mask Studio MCD Reticle Composer",
     `# Preset: ${mcdConfig.fieldLabel}`,
+    `# Main Chip (Mask): ${mcdConfig.reticleChipW.toFixed(3)} x ${mcdConfig.reticleChipH.toFixed(3)} um`,
+    `# Scribe Lane (Mask): ${(mcdConfig.scribeX * mult).toFixed(3)} x ${(mcdConfig.scribeY * mult).toFixed(3)} um`,
+    `# Step-and-Repeat Pitch (Mask): ${mcdConfig.pitchX.toFixed(3)} x ${mcdConfig.pitchY.toFixed(3)} um`,
     "TITLE MASK_STUDIO_RETICLE",
     "PLATESIZE 6",
     "MODE 5",
@@ -3996,6 +4500,443 @@ function exportMcdJobDeck() {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "mcd_reticle.jb";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ==================== MASKSHOP DELIVERY: CD MAP GUIDE ====================
+let cdGuideSites = [];
+
+function openCdGuideModal() {
+  const hasJob = overlayLayers.some(L => L.visible && (L.source_format || "").toLowerCase() === "job");
+  const refEl = document.getElementById("cdRefMode");
+  if (refEl) refEl.value = hasJob ? "jobdeck" : "gds";
+  const firstVis = overlayLayers.find(L => L.visible);
+  if (firstVis) {
+    const lEl = document.getElementById("cdLayerName");
+    if (lEl && (!lEl.value || lEl.value === "L1:0")) {
+      lEl.value = `L${firstVis.layer}:${firstVis.datatype}`;
+    }
+  }
+  renderCdSitesTable();
+  document.getElementById("cdGuideModal")?.classList.remove("hidden");
+}
+
+function closeCdGuideModal() {
+  document.getElementById("cdGuideModal")?.classList.add("hidden");
+}
+
+function getCdRefBBox() {
+  const refMode = document.getElementById("cdRefMode")?.value || "gds";
+  let pool = overlayLayers.filter(L => L.visible && L.bbox_um);
+  if (refMode === "jobdeck") {
+    const jPool = pool.filter(L => (L.source_format || "").toLowerCase() === "job");
+    if (jPool.length) pool = jPool;
+  } else {
+    const gPool = pool.filter(L => ["gds", "oasis"].includes((L.source_format || "").toLowerCase()));
+    if (gPool.length) pool = gPool;
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const L of pool) {
+    minX = Math.min(minX, L.bbox_um[0]); minY = Math.min(minY, L.bbox_um[1]);
+    maxX = Math.max(maxX, L.bbox_um[2]); maxY = Math.max(maxY, L.bbox_um[3]);
+  }
+  if (!isFinite(minX)) return [0, 0, 100, 100];
+  return [minX, minY, maxX, maxY];
+}
+
+function computeCdExportCoord(xDb, yDb, targetNm) {
+  const refMode = document.getElementById("cdRefMode")?.value || "gds";
+  const originMode = document.getElementById("cdOriginMode")?.value || "asis";
+  const scale = parseFloat(document.getElementById("cdScale")?.value || "4") || 4;
+  const mirror = document.getElementById("cdMirror")?.value || "none";
+  const bb = getCdRefBBox();
+
+  let ox = 0, oy = 0;
+  if (originMode === "center") {
+    ox = 0.5 * (bb[0] + bb[2]);
+    oy = 0.5 * (bb[1] + bb[3]);
+  } else if (originMode === "ll") {
+    ox = bb[0];
+    oy = bb[1];
+  }
+
+  let rx = xDb - ox;
+  let ry = yDb - oy;
+  if (mirror === "x" || mirror === "xy") rx = -rx;
+  if (mirror === "y" || mirror === "xy") ry = -ry;
+
+  if (refMode === "jobdeck") {
+    // Job Deck is already in Mask (Reticle) coordinates
+    return {
+      xOut: rx,
+      yOut: ry,
+      target1x: targetNm / scale,
+      targetMask: targetNm
+    };
+  }
+  // GDS / OASIS 1X -> Maskshop delivery coordinates with Scale
+  return {
+    xOut: rx * scale,
+    yOut: ry * scale,
+    target1x: targetNm,
+    targetMask: targetNm * scale
+  };
+}
+
+function renumberCdSites() {
+  cdGuideSites.forEach((s, i) => {
+    s.id = "CD" + String(i + 1).padStart(2, "0");
+  });
+}
+
+function addCdSite(x, y, dir, targetNm, category, note) {
+  const defFov = parseFloat(document.getElementById("cdDefaultFov")?.value || "10") || 10;
+  const defTol = parseFloat(document.getElementById("cdDefaultTol")?.value || "5") || 5;
+  cdGuideSites.push({
+    id: "CD" + String(cdGuideSites.length + 1).padStart(2, "0"),
+    category: category || "Main Dense",
+    x: Number(x) || 0,
+    y: Number(y) || 0,
+    dir: dir || "H",
+    tone: "Line",
+    targetNm: Number(targetNm) > 0 ? Number(targetNm) : 130.0,
+    tolNm: defTol,
+    fovUm: defFov,
+    note: note || ""
+  });
+  renumberCdSites();
+  renderCdSitesTable();
+  renderCanvas();
+}
+
+function addCdSiteFromMeasurement(idx) {
+  const m = measurements[idx];
+  if (!m || m.type !== "ruler" || !m.p1 || !m.p2) return;
+  const cx = 0.5 * (m.p1.x + m.p2.x);
+  const cy = 0.5 * (m.p1.y + m.p2.y);
+  const dx = Math.abs(m.p2.x - m.p1.x);
+  const dy = Math.abs(m.p2.y - m.p1.y);
+  const distUm = Math.hypot(dx, dy);
+  let dir = "H";
+  if (dy > dx * 2.0) dir = "V";
+  else if (dx > dy * 2.0) dir = "H";
+  else dir = "45°";
+  const fov = Math.max(2, Math.min(50, Math.ceil(distUm * 6)));
+  addCdSite(cx, cy, dir, Number((distUm * 1000).toFixed(2)), "Main Dense", "From Meas");
+  cdGuideSites[cdGuideSites.length - 1].fovUm = fov;
+  openCdGuideModal();
+}
+
+function addManualCdSite() {
+  const bb = getCdRefBBox();
+  addCdSite(0.5 * (bb[0] + bb[2]), 0.5 * (bb[1] + bb[3]), "H", 130.0, "Main Dense", "");
+}
+
+function importCdSitesFromMarkers() {
+  if (!viewerMarkers.length) {
+    alert("변환할 마커가 없습니다. 먼저 캔버스에 마커를 찍어주세요.");
+    return;
+  }
+  for (const m of viewerMarkers) {
+    addCdSite(m.x, m.y, "H", 130.0, m.type === "xor" ? "Hotspot" : "Main Dense", m.label || "");
+  }
+}
+
+function autoSampleCdSites(count) {
+  const bb = getCdRefBBox();
+  const w = Math.max(1e-3, bb[2] - bb[0]);
+  const h = Math.max(1e-3, bb[3] - bb[1]);
+  const padX = w * 0.12, padY = h * 0.12;
+  const x0 = bb[0] + padX, x1 = bb[2] - padX;
+  const y0 = bb[1] + padY, y1 = bb[3] - padY;
+  const cx = 0.5 * (bb[0] + bb[2]), cy = 0.5 * (bb[1] + bb[3]);
+
+  const pts = [];
+  if (count === 5) {
+    pts.push([cx, cy, "Center"], [x0, y1, "Top-Left"], [x1, y1, "Top-Right"], [x0, y0, "Bot-Left"], [x1, y0, "Bot-Right"]);
+  } else if (count === 9 || count === 25) {
+    const n = (count === 9) ? 3 : 5;
+    for (let r = n - 1; r >= 0; r--) {
+      for (let c = 0; c < n; c++) {
+        const px = x0 + (x1 - x0) * (c / (n - 1));
+        const py = y0 + (y1 - y0) * (r / (n - 1));
+        pts.push([px, py, `Grid(${c + 1},${n - r})`]);
+      }
+    }
+  } else if (count === 13) {
+    pts.push([cx, cy, "Center"]);
+    const mx0 = 0.5 * (cx + x0), mx1 = 0.5 * (cx + x1);
+    const my0 = 0.5 * (cy + y0), my1 = 0.5 * (cy + y1);
+    pts.push([mx0, my1, "Mid-TL"], [mx1, my1, "Mid-TR"], [mx0, my0, "Mid-BL"], [mx1, my0, "Mid-BR"]);
+    pts.push([cx, y1, "Top"], [cx, y0, "Bot"], [x0, cy, "Left"], [x1, cy, "Right"]);
+    pts.push([x0, y1, "Corner-TL"], [x1, y1, "Corner-TR"], [x0, y0, "Corner-BL"], [x1, y0, "Corner-BR"]);
+  }
+
+  cdGuideSites = [];
+  for (const [px, py, note] of pts) {
+    addCdSite(px, py, "H", 130.0, "Main Dense", note);
+  }
+}
+
+function clearCdSites() {
+  cdGuideSites = [];
+  renderCdSitesTable();
+  renderCanvas();
+}
+
+function jumpToCdSite(idx) {
+  const s = cdGuideSites[idx];
+  if (!s) return;
+  closeCdGuideModal();
+  const rect = canvas.getBoundingClientRect();
+  cam.x = s.x;
+  cam.y = s.y;
+  const fov = Math.max(2, s.fovUm || 10);
+  cam.scale = Math.max(1, Math.min(2000, Math.min(rect.width / fov, rect.height / fov)));
+  renderCanvas();
+}
+
+function removeCdSite(idx) {
+  cdGuideSites.splice(idx, 1);
+  renumberCdSites();
+  renderCdSitesTable();
+  renderCanvas();
+}
+
+function renderCdSitesTable() {
+  const tb = document.getElementById("cdSitesBody");
+  if (!tb) return;
+  if (!cdGuideSites.length) {
+    tb.innerHTML = '<tr><td colspan="12" class="muted" style="text-align:center;padding:14px;">측정 결과에서 [+ CD]를 누르거나 위 자동 배치(5/9/13/25-Pt) · 마커 변환을 클릭하세요.</td></tr>';
+    return;
+  }
+  const cats = ["Main Dense", "Iso Line", "Iso Space", "Contact/Via", "Scribe TEG", "Hotspot"];
+  tb.innerHTML = cdGuideSites.map((s, i) => {
+    const out = computeCdExportCoord(s.x, s.y, s.targetNm);
+    const catOpts = cats.map(c => `<option value="${c}" ${s.category === c ? "selected" : ""}>${c}</option>`).join("");
+    return `<tr>
+      <td><b style="color:#34d399;font-family:monospace;">${s.id}</b></td>
+      <td><select style="padding:2px;font-size:11px;" onchange="cdGuideSites[${i}].category=this.value">${catOpts}</select></td>
+      <td><input type="number" step="any" value="${s.x.toFixed(3)}" style="width:72px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].x=parseFloat(this.value)||0; renderCdSitesTable(); renderCanvas();" /></td>
+      <td><input type="number" step="any" value="${s.y.toFixed(3)}" style="width:72px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].y=parseFloat(this.value)||0; renderCdSitesTable(); renderCanvas();" /></td>
+      <td style="font-family:monospace;font-size:10.5px;color:#7dd3fc;">(${out.xOut.toFixed(2)}, ${out.yOut.toFixed(2)})</td>
+      <td><select style="padding:2px;font-size:11px;" onchange="cdGuideSites[${i}].dir=this.value">
+        <option value="H" ${s.dir === "H" ? "selected" : ""}>H</option>
+        <option value="V" ${s.dir === "V" ? "selected" : ""}>V</option>
+        <option value="45°" ${s.dir === "45°" ? "selected" : ""}>45°</option>
+      </select></td>
+      <td><select style="padding:2px;font-size:11px;" onchange="cdGuideSites[${i}].tone=this.value">
+        <option value="Line" ${s.tone === "Line" ? "selected" : ""}>Line</option>
+        <option value="Space" ${s.tone === "Space" ? "selected" : ""}>Space</option>
+      </select></td>
+      <td><input type="number" step="any" value="${s.targetNm}" style="width:62px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].targetNm=parseFloat(this.value)||0; renderCdSitesTable();" /></td>
+      <td><input type="number" step="any" value="${s.tolNm}" style="width:44px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].tolNm=parseFloat(this.value)||0;" /></td>
+      <td><input type="number" step="any" value="${s.fovUm}" style="width:46px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].fovUm=parseFloat(this.value)||10;" /></td>
+      <td><input type="text" value="${esc(s.note)}" style="width:86px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].note=this.value" /></td>
+      <td><div class="row" style="gap:3px;">
+        <button class="small" style="padding:1px 5px;font-size:10px;" onclick="jumpToCdSite(${i})" title="도면 위치 보기">이동</button>
+        <button class="danger small" style="padding:1px 5px;font-size:10px;" onclick="removeCdSite(${i})">×</button>
+      </div></td>
+    </tr>`;
+  }).join("");
+}
+
+function renderLayoutSnapshotDataUrl(cx, cy, fovW, fovH, pxW, pxH, siteObj) {
+  const c = document.createElement("canvas");
+  c.width = pxW;
+  c.height = pxH;
+  const g = c.getContext("2d");
+  g.fillStyle = "#060a12";
+  g.fillRect(0, 0, pxW, pxH);
+
+  const sc = Math.min((pxW - 16) / Math.max(1e-4, fovW), (pxH - 16) / Math.max(1e-4, fovH));
+  const toSx = wx => pxW * 0.5 + (wx - cx) * sc;
+  const toSy = wy => pxH * 0.5 - (wy - cy) * sc;
+  const minX = cx - (pxW * 0.5) / sc, maxX = cx + (pxW * 0.5) / sc;
+  const minY = cy - (pxH * 0.5) / sc, maxY = cy + (pxH * 0.5) / sc;
+
+  // Draw visible vector polygons
+  for (const L of overlayLayers) {
+    if (!L.visible) continue;
+    g.fillStyle = hexToRgba(L.color || "#38bdf8", Math.min(0.65, L.opacity || 0.45));
+    g.strokeStyle = L.color || "#38bdf8";
+    g.lineWidth = 1.0;
+    for (const s of (L.shapes || [])) {
+      if (s.length < 7) continue;
+      let sMinX = s[1], sMaxX = s[1], sMinY = s[2], sMaxY = s[2];
+      for (let i = 3; i + 1 < s.length; i += 2) {
+        if (s[i] < sMinX) sMinX = s[i]; else if (s[i] > sMaxX) sMaxX = s[i];
+        if (s[i + 1] < sMinY) sMinY = s[i + 1]; else if (s[i + 1] > sMaxY) sMaxY = s[i + 1];
+      }
+      if (sMaxX < minX || sMinX > maxX || sMaxY < minY || sMinY > maxY) continue;
+      g.beginPath();
+      g.moveTo(toSx(s[1]), toSy(s[2]));
+      for (let i = 3; i + 1 < s.length; i += 2) g.lineTo(toSx(s[i]), toSy(s[i + 1]));
+      g.closePath();
+      g.fill();
+      g.stroke();
+    }
+  }
+
+  if (siteObj) {
+    // Draw red measurement crosshair & direction arrow in center
+    const mx = pxW * 0.5, my = pxH * 0.5;
+    g.strokeStyle = "#f43f5e";
+    g.lineWidth = 2.0;
+    g.beginPath();
+    if (siteObj.dir === "V") {
+      g.moveTo(mx, my - 26); g.lineTo(mx, my + 26);
+      g.moveTo(mx - 6, my - 20); g.lineTo(mx, my - 26); g.lineTo(mx + 6, my - 20);
+      g.moveTo(mx - 6, my + 20); g.lineTo(mx, my + 26); g.lineTo(mx + 6, my + 20);
+    } else if (siteObj.dir === "45°") {
+      g.moveTo(mx - 20, my + 20); g.lineTo(mx + 20, my - 20);
+    } else {
+      g.moveTo(mx - 26, my); g.lineTo(mx + 26, my);
+      g.moveTo(mx - 20, my - 6); g.lineTo(mx - 26, my); g.lineTo(mx - 20, my + 6);
+      g.moveTo(mx + 20, my - 6); g.lineTo(mx + 26, my); g.lineTo(mx + 20, my + 6);
+    }
+    g.stroke();
+    g.fillStyle = "rgba(8,12,20,0.82)";
+    g.fillRect(6, 6, pxW - 12, 18);
+    g.fillStyle = "#fda4af";
+    g.font = "bold 10.5px ui-monospace, monospace";
+    g.fillText(`${siteObj.id} · ${siteObj.dir} · ${siteObj.tone} · FOV ${siteObj.fovUm}µm`, 10, 19);
+  } else {
+    // Overview map: draw all CD pins
+    for (const s of cdGuideSites) {
+      const sx = toSx(s.x), sy = toSy(s.y);
+      g.strokeStyle = "#34d399";
+      g.fillStyle = "rgba(52,211,153,0.35)";
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(sx, sy - 6); g.lineTo(sx + 6, sy); g.lineTo(sx, sy + 6); g.lineTo(sx - 6, sy);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.fillStyle = "#6ee7b7";
+      g.font = "bold 10px ui-monospace, monospace";
+      g.fillText(s.id, sx + 8, sy + 4);
+    }
+  }
+  return c.toDataURL("image/png");
+}
+
+function exportCdGuideCsv() {
+  if (!cdGuideSites.length) { alert("저장할 CD 포인트가 없습니다."); return; }
+  const refMode = document.getElementById("cdRefMode")?.value || "gds";
+  const originMode = document.getElementById("cdOriginMode")?.value || "asis";
+  const scale = document.getElementById("cdScale")?.value || "4";
+  const mirror = document.getElementById("cdMirror")?.value || "none";
+
+  const lines = ["SiteID,RefMode,OriginMode,Scale,Mirror,Category,X_db_um,Y_db_um,X_out_um,Y_out_um,Dir,Tone,Target_1X_nm,Target_Mask_nm,Tol_nm,FOV_um,Note"];
+  for (const s of cdGuideSites) {
+    const out = computeCdExportCoord(s.x, s.y, s.targetNm);
+    const note = String(s.note || "").replace(/"/g, '""');
+    lines.push([
+      s.id, refMode, originMode, scale + "X", mirror, `"${s.category}"`,
+      s.x.toFixed(4), s.y.toFixed(4), out.xOut.toFixed(4), out.yOut.toFixed(4),
+      s.dir, s.tone, out.target1x.toFixed(2), out.targetMask.toFixed(2),
+      s.tolNm, s.fovUm, `"${note}"`
+    ].join(","));
+  }
+  const prod = (document.getElementById("cdProduct")?.value || "MASK").trim();
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${prod}_CD_Guide_Coords.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function exportCdGuideHtml() {
+  if (!cdGuideSites.length) { alert("출력할 CD 포인트가 없습니다."); return; }
+  const prod = (document.getElementById("cdProduct")?.value || "DBH_PRODUCT_A").trim();
+  const layerName = (document.getElementById("cdLayerName")?.value || "L1:0").trim();
+  const refMode = document.getElementById("cdRefMode")?.value || "gds";
+  const originMode = document.getElementById("cdOriginMode")?.value || "asis";
+  const scale = document.getElementById("cdScale")?.value || "4";
+  const mirror = document.getElementById("cdMirror")?.value || "none";
+  const refLabel = (refMode === "jobdeck") ? "Job Deck 기준 (Mask / Reticle)" : "GDS / OASIS 기준 (Wafer → Mask 환산)";
+
+  const bb = getCdRefBBox();
+  const ovW = Math.max(1, (bb[2] - bb[0]) * 1.15);
+  const ovH = Math.max(1, (bb[3] - bb[1]) * 1.15);
+  const overviewImg = renderLayoutSnapshotDataUrl(0.5 * (bb[0] + bb[2]), 0.5 * (bb[1] + bb[3]), ovW, ovH, 560, 420, null);
+
+  const rowsHtml = cdGuideSites.map(s => {
+    const out = computeCdExportCoord(s.x, s.y, s.targetNm);
+    return `<tr>
+      <td><b>${esc(s.id)}</b></td>
+      <td>${esc(s.category)}</td>
+      <td style="font-family:monospace;">(${out.xOut.toFixed(3)}, ${out.yOut.toFixed(3)})</td>
+      <td style="font-family:monospace;color:#64748b;">(${s.x.toFixed(3)}, ${s.y.toFixed(3)})</td>
+      <td>${esc(s.dir)}</td>
+      <td>${esc(s.tone)}</td>
+      <td><b>${out.targetMask.toFixed(2)} nm</b> <span style="color:#64748b;">(1X: ${out.target1x.toFixed(2)})</span></td>
+      <td>±${s.tolNm} nm</td>
+      <td>${esc(s.note)}</td>
+    </tr>`;
+  }).join("");
+
+  const cardsHtml = cdGuideSites.map(s => {
+    const out = computeCdExportCoord(s.x, s.y, s.targetNm);
+    const fov = Math.max(1, s.fovUm || 10);
+    const snap = renderLayoutSnapshotDataUrl(s.x, s.y, fov, fov, 260, 220, s);
+    return `<div class="site-card">
+      <img src="${snap}" alt="${esc(s.id)}" />
+      <div class="site-meta">
+        <div><b>${esc(s.id)}</b> — ${esc(s.category)} (${esc(s.dir)} / ${esc(s.tone)})</div>
+        <div class="mono">Maskshop: (${out.xOut.toFixed(3)}, ${out.yOut.toFixed(3)}) µm</div>
+        <div>Target: <b>${out.targetMask.toFixed(2)} nm</b> (±${s.tolNm} nm) ${s.note ? "· " + esc(s.note) : ""}</div>
+      </div>
+    </div>`;
+  }).join("");
+
+  const html = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
+<title>CD Map Guide — ${esc(prod)} (${esc(layerName)})</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#0b1120;color:#e2e8f0;margin:20px;}
+  .doc{max-width:1040px;margin:0 auto;background:#111827;border:1px solid #263248;border-radius:10px;padding:22px;}
+  h1{margin:0 0 6px;font-size:20px;color:#38bdf8;}
+  .meta-bar{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#94a3b8;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #263248;}
+  .overview{text-align:center;margin-bottom:16px;}
+  .overview img{max-width:100%;border:1px solid #263248;border-radius:8px;}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:18px;}
+  th,td{border:1px solid #263248;padding:6px 8px;text-align:left;}
+  th{background:#0f172a;color:#94a3b8;}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+  .site-card{background:#0b1120;border:1px solid #263248;border-radius:8px;overflow:hidden;break-inside:avoid;}
+  .site-card img{width:100%;display:block;}
+  .site-meta{padding:8px;font-size:11px;line-height:1.45;}
+  .mono{font-family:ui-monospace,monospace;color:#7dd3fc;}
+  footer{margin-top:18px;padding-top:10px;border-top:1px solid #263248;font-size:11px;color:#64748b;text-align:center;}
+  @media print{body{background:#fff;color:#000;margin:0;}.doc{background:#fff;border:none;padding:10px;}th{background:#f1f5f9;color:#0f172a;}td,th{border-color:#cbd5e1;}.site-card{background:#fff;border-color:#cbd5e1;}.mono{color:#0369a1;}}
+</style></head><body><div class="doc">
+  <h1>Mask Studio — Maskshop CD Map Guide</h1>
+  <div class="meta-bar">
+    <span>Product: <b>${esc(prod)}</b></span>
+    <span>Layer: <b>${esc(layerName)}</b></span>
+    <span>Ref DB: <b>${esc(refLabel)}</b></span>
+    <span>Origin: <b>${esc(originMode)}</b></span>
+    <span>Scale / Mirror: <b>${esc(scale)}X / ${esc(mirror)}</b></span>
+    <span>Total Sites: <b>${cdGuideSites.length}</b></span>
+    <span>Date: <b>${new Date().toISOString().slice(0, 10)}</b></span>
+  </div>
+  <div class="overview"><img src="${overviewImg}" alt="CD Overview Map" /></div>
+  <table>
+    <thead><tr><th>Site</th><th>Category</th><th>Maskshop 전달 좌표 (µm)</th><th>원본 DB 좌표 (µm)</th><th>Dir</th><th>Tone</th><th>Target CD</th><th>Tol</th><th>Note</th></tr></thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <h3 style="margin:0 0 10px;color:#38bdf8;font-size:14px;">포인트별 확대 측정 위치 가이드 (Local Layout Snapshots)</h3>
+  <div class="cards">${cardsHtml}</div>
+  <footer>Copyright © 2026 DB HiTek Mask팀 서정민 (jungmin.seo@dbhitek.com / sejm21@gmail.com) · Mask Studio</footer>
+</div></body></html>`;
+
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${prod}_CD_Map_Guide.html`;
   a.click();
   URL.revokeObjectURL(a.href);
 }
@@ -4380,8 +5321,7 @@ const KO_TO_EN = {
   "GDS → MEBES 변환": "GDS → MEBES Convert",
   "멀티 포맷 CAD 뷰어": "Multi-Format CAD Viewer",
   "📖 사용 매뉴얼": "📖 User Manual",
-  "© DB HiTek Mask팀 서정민 수석 · sejm21@gmail.com": "© DB HiTek Mask Team · Jung-Min Seo, Principal Engineer · sejm21@gmail.com",
-  "Copyright © 2026 DB HiTek Mask팀 서정민 수석 (sejm21@gmail.com) · Mask Studio": "Copyright © 2026 DB HiTek Mask Team — Jung-Min Seo, Principal Engineer (sejm21@gmail.com) · Mask Studio",
+  "Copyright © 2026 DB HiTek Mask팀 서정민 (jungmin.seo@dbhitek.com / sejm21@gmail.com) · Mask Studio": "Copyright © 2026 DB HiTek Mask Team — Jung-Min Seo (jungmin.seo@dbhitek.com / sejm21@gmail.com) · Mask Studio",
   "종료": "Exit",
 
   // Converter Step 1
@@ -4617,12 +5557,14 @@ function applyAppMode() {
   const badgeEl = document.getElementById("appBadgeText");
   const navConv = document.getElementById("navConvert");
   const navView = document.getElementById("navViewer");
+  const navPg = document.getElementById("navPgWork");
 
   if (mode === "viewer") {
     document.title = "Mask Studio — Viewer";
     if (titleEl) titleEl.textContent = "Mask Studio — Viewer";
     if (badgeEl) badgeEl.textContent = "GDS · OASIS · MEBES · Job Deck · CAD Viewer";
     if (navConv) navConv.classList.add("hidden");
+    if (navPg) navPg.classList.add("hidden");
     switchMainView("viewer");
   } else if (mode === "fracture") {
     document.title = "Mask Studio — Fracturing";

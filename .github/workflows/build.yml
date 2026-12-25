@@ -1,0 +1,55 @@
+name: Cross-Platform Build & Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux-x64
+            os: ubuntu-latest
+            bin_name: gds2mebes
+          - name: Windows-x64
+            os: windows-latest
+            bin_name: gds2mebes.exe
+          - name: macOS-arm64
+            os: macos-latest
+            bin_name: gds2mebes
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Stage Executable
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ -f "build/Release/${{ matrix.bin_name }}" ]; then
+            cp "build/Release/${{ matrix.bin_name }}" "dist/${{ matrix.bin_name }}"
+          else
+            cp "build/${{ matrix.bin_name }}" "dist/${{ matrix.bin_name }}"
+          fi
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gds2mebes-${{ matrix.name }}
+          path: dist/${{ matrix.bin_name }}

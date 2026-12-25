@@ -1,0 +1,264 @@
+#include "fracturing/fracturer.hpp"
+#include "fracturing/gds_flattener.hpp"
+#include "fracturing/gds_reader.hpp"
+#include "fracturing/mebes_reader.hpp"
+#include "fracturing/mebes_writer.hpp"
+#include "fracturing/pipeline.hpp"
+#include "fracturing/stripe_slicer.hpp"
+#include "gds_test_writer.hpp"
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+
+using namespace fracturing;
+using fracturing::test_util::GdsTestWriter;
+
+namespace {
+
+int g_failures = 0;
+
+void expect_true(bool cond, const std::string& msg) {
+    if (!cond) {
+        std::cerr << "[FAIL] " << msg << "\n";
+        ++g_failures;
+    }
+}
+
+void expect_near(double actual, double expected, double tol, const std::string& msg) {
+    if (std::abs(actual - expected) > tol) {
+        std::cerr << "[FAIL] " << msg << " (actual=" << actual << ", expected=" << expected
+                  << ", tol=" << tol << ")\n";
+        ++g_failures;
+    }
+}
+
+void test_ibm_real8_roundtrip() {
+    const double cases[] = {0.0, 1.0, -1.0, 1e-3, 1e-9, 0.001, 45.0, -90.5, 123456.75};
+    for (double v : cases) {
+        uint8_t buf[8];
+        GdsTestWriter::encode_ibm_real8(v, buf);
+        double decoded = GdsReader::decode_ibm_real8(buf);
+        double tol = std::max(1e-15, std::abs(v) * 1e-12);
+        expect_near(decoded, v, tol, "IBM Real8 roundtrip for " + std::to_string(v));
+    }
+}
+
+void test_fracturer_shapes() {
+    // 1. L-shaped concave polygon (area = 100*100 - 50*50 = 7500)
+    Polygon l_shape;
+    l_shape.vertices = {{0, 0}, {100, 0}, {100, 50}, {50, 50}, {50, 100}, {0, 100}};
+    auto l_traps = Fracturer::fracture_polygons_to_int({l_shape});
+    expect_true(l_traps.size() == 2, "L-shape should fracture into 2 rectangles");
+    double l_area = 0.0;
+    for (const auto& t : l_traps) {
+        expect_true(t.is_rectangle(), "L-shape fragments must be rectangles");
+        l_area += t.area();
+    }
+    expect_near(l_area, 7500.0, 1e-6, "L-shape fractured area conservation");
+
+    // 2. 45-degree slanted parallelogram (base=100, height=200, dx=200 -> area=20000)
+    Polygon para;
+    para.vertices = {{0, 0}, {100, 0}, {300, 200}, {200, 200}};
+    auto p_traps = Fracturer::fracture_polygons_to_int({para});
+    expect_true(p_traps.size() == 1, "Parallelogram should fracture into 1 figure");
+    if (!p_traps.empty()) {
+        expect_true(p_traps[0].is_parallelogram(), "Should classify as parallelogram");
+        expect_near(p_traps[0].area(), 20000.0, 1e-6, "Parallelogram area");
+    }
+
+    // 3. Diamond (45-degree rotated square with diagonal 200 -> area = 200*200/2 = 20000)
+    Polygon diamond;
+    diamond.vertices = {{100, 0}, {200, 100}, {100, 200}, {0, 100}};
+    auto d_traps = Fracturer::fracture_polygons_to_int({diamond});
+    expect_true(d_traps.size() == 2, "Diamond should fracture into 2 triangular trapezoids");
+    double d_area = 0.0;
+    for (const auto& t : d_traps) d_area += t.area();
+    expect_near(d_area, 20000.0, 1e-6, "Diamond area conservation");
+}
+
+void test_stripe_slicing() {
+    // Tall parallelogram spanning 3 stripes of height 100 (y in [50, 350])
+    TrapezoidI tall;
+    tall.y_bot = 50;
+    tall.y_top = 350;
+    tall.x_bl = 100;
+    tall.x_br = 200;
+    tall.x_tl = 400;
+    tall.x_tr = 500;
+    const double orig_area = tall.area(); // 100 * 300 = 30000
+
+    StripeSliceOptions opts;
+    opts.stripe_height = 100;
+    opts.shift_to_origin = true;
+
+    StripedPattern sp = StripeSlicer::slice({tall}, opts);
+    expect_true(sp.stripes.size() == 3, "300 AU tall figure should span 3 stripes of 100 AU");
+    double sliced_area = 0.0;
+    for (const auto& s : sp.stripes) {
+        expect_true(s.figures.size() == 1, "Each stripe should have 1 clipped figure");
+        for (const auto& f : s.figures) {
+            expect_true(f.y_bot >= 0 && f.y_top <= 100, "Stripe-local Y must be in [0, 100]");
+            sliced_area += f.area();
+        }
+    }
+    expect_near(sliced_area, orig_area, 1e-6, "Stripe slicing preserves total area");
+}
+
+void test_end_to_end_gds_to_mebes() {
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "fracturing_test";
+    std::filesystem::create_directories(tmp_dir);
+    const std::string gds_path = (tmp_dir / "sample.gds").string();
+    const std::string mebes5_path = (tmp_dir / "sample_m5.mebes").string();
+    const std::string mebes4_path = (tmp_dir / "sample_m4.mebes").string();
+
+    // Create a hierarchical GDSII file with:
+    // - UNIT_CELL: 1 rectangle (layer 1:0, 100x200) + 1 slanted trapezoid (layer 1:0)
+    //              + 1 rectangle on layer 2:0 (should be filtered out when filtering layer 1)
+    // - TOP: AREF 2x2 of UNIT_CELL + SREF rotated 90 deg + PATH on layer 1:0
+    {
+        std::ofstream ofs(gds_path, std::ios::binary | std::ios::trunc);
+        GdsTestWriter w(ofs);
+        w.write_header(600);
+        w.write_bgnlib();
+        w.write_libname("TESTLIB");
+        w.write_units(1e-3, 1e-9); // 1 DBU = 1 nm
+
+        // Child cell
+        w.write_bgnstr();
+        w.write_strname("UNIT_CELL");
+        // Rectangle: 100 x 200 = 20000 nm^2
+        w.write_boundary(1, 0, {{0, 0}, {100, 0}, {100, 200}, {0, 200}, {0, 0}});
+        // Parallelogram: base=100, height=100, dx=100 -> 10000 nm^2
+        w.write_boundary(1, 0, {{200, 0}, {300, 0}, {400, 100}, {300, 100}, {200, 0}});
+        // Distractor layer 2:0
+        w.write_boundary(2, 0, {{0, 0}, {50, 0}, {50, 50}, {0, 50}, {0, 0}});
+        w.write_endstr();
+
+        // Top cell
+        w.write_bgnstr();
+        w.write_strname("TOP");
+        // 2x2 array of UNIT_CELL spaced by 1000 in X and 1000 in Y
+        w.write_aref("UNIT_CELL", 2, 2, {0, 0}, {2000, 0}, {0, 2000});
+        // Rotated SREF at (500, 2500)
+        w.write_sref("UNIT_CELL", 500, 2500, false, 1.0, 90.0);
+        // Horizontal PATH: length 400, width 40, pathtype 0 -> area = 16000 nm^2
+        w.write_path(1, 0, 0, 40, {{0, 3000}, {400, 3000}});
+        // Trapezoid on layer 1:0 (height=600 spanning y=2560 stripe boundary, slope=+-1/4 -> exact integer snap)
+        w.write_boundary(1, 0, {{1000, 2400}, {1400, 2400}, {1550, 3000}, {850, 3000}, {1000, 2400}});
+        w.write_endstr();
+
+        w.write_endlib();
+    }
+
+    // Expected input area on layer 1:0:
+    // - UNIT_CELL area = 20000 + 10000 = 30000
+    // - 2x2 AREF = 4 * 30000 = 120000
+    // - 1 rotated SREF = 30000
+    // - PATH = 400 * 40 = 16000
+    // - Trapezoid = 0.5 * (400 + 700) * 600 = 330000
+    // Total = 496000 AU^2 (at 1 nm AU)
+    const double expected_area = 496000.0;
+
+    // 1. Test Mode 5 conversion & readback
+    {
+        ConversionConfig cfg;
+        cfg.input_gds_path = gds_path;
+        cfg.output_mebes_path = mebes5_path;
+        cfg.layers = {LayerFilter{1, int16_t{0}}};
+        cfg.mode = MebesMode::Mode5;
+        cfg.address_unit_um = 0.001; // 1 nm
+        cfg.stripe_height = 512;
+
+        auto report = GdsToMebesPipeline::convert(cfg);
+        expect_true(report.top_cell == "TOP", "Auto-detected top cell should be TOP");
+        expect_near(report.input_area_au2, expected_area, 1.0, "Mode 5 input area");
+        expect_near(report.output_area_au2, expected_area, 1.0, "Mode 5 output area");
+
+        auto file_size = std::filesystem::file_size(mebes5_path);
+        expect_true(file_size % kMebesSectorBytes == 0, "MEBES file size must be 2048B-aligned");
+
+        auto doc = MebesReader::read_file(mebes5_path);
+        expect_true(doc.header.mode == MebesMode::Mode5, "Decoded mode should be Mode 5");
+        expect_true(doc.header.stripe_height == 512, "Decoded stripe height should be 512");
+        expect_true(doc.header.total_figures == report.mebes.header.total_figures,
+                    "Decoded figure count matches written count");
+        expect_true(doc.stats.rectangles > 0, "Should contain Rectangle primitives");
+        expect_true(doc.stats.parallelograms > 0, "Should contain Parallelogram primitives");
+        expect_true(doc.stats.trapezoids > 0, "Should contain Trapezoid primitives");
+        expect_near(doc.total_area_au2(), expected_area, 1.0, "Mode 5 decoded area matches GDS");
+    }
+
+    // 2. Test Mode 4 conversion & readback
+    {
+        ConversionConfig cfg;
+        cfg.input_gds_path = gds_path;
+        cfg.output_mebes_path = mebes4_path;
+        cfg.layers = {LayerFilter{1, int16_t{0}}};
+        cfg.mode = MebesMode::Mode4;
+        cfg.address_unit_um = 0.001;
+        cfg.stripe_height = 1024;
+
+        auto report = GdsToMebesPipeline::convert(cfg);
+        auto doc = MebesReader::read_file(mebes4_path);
+        expect_true(doc.header.mode == MebesMode::Mode4, "Decoded mode should be Mode 4");
+        expect_near(doc.total_area_au2(), expected_area, 1.0, "Mode 4 decoded area matches GDS");
+    }
+
+    // 3. Test Mode 4 overflow detection on > 65535 AU coordinate
+    {
+        TrapezoidI big;
+        big.y_bot = 0;
+        big.y_top = 100;
+        big.x_bl = 70000;
+        big.x_br = 70100;
+        big.x_tl = 70000;
+        big.x_tr = 70100;
+        StripeSliceOptions so;
+        so.stripe_height = 1024;
+        so.shift_to_origin = false;
+        auto sp = StripeSlicer::slice({big}, so);
+
+        std::ostringstream oss;
+        bool threw = false;
+        try {
+            MebesWriteOptions wo;
+            wo.mode = MebesMode::Mode4;
+            MebesWriter::write_stream(oss, sp, wo);
+        } catch (const std::overflow_error&) {
+            threw = true;
+        }
+        expect_true(threw, "Mode 4 should throw overflow_error when X > 65535");
+
+        // Mode 5 must handle it cleanly
+        std::ostringstream oss5;
+        MebesWriteOptions wo5;
+        wo5.mode = MebesMode::Mode5;
+        MebesWriter::write_stream(oss5, sp, wo5);
+        std::istringstream iss5(oss5.str());
+        auto doc5 = MebesReader::read_stream(iss5);
+        expect_near(doc5.total_area_au2(), 10000.0, 1e-6, "Mode 5 handles >65535 coordinates");
+    }
+
+    std::filesystem::remove_all(tmp_dir);
+}
+
+} // namespace
+
+int main() {
+    test_ibm_real8_roundtrip();
+    test_fracturer_shapes();
+    test_stripe_slicing();
+    test_end_to_end_gds_to_mebes();
+
+    if (g_failures == 0) {
+        std::cout << "All tests passed!\n";
+        return 0;
+    }
+    std::cerr << g_failures << " test(s) failed.\n";
+    return 1;
+}

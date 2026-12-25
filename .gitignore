@@ -1,0 +1,9 @@
+build/
+cmake-build-*/
+*.o
+*.a
+*.out
+*.mebes
+*.gds
+.vscode/
+.idea/

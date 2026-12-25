@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -588,6 +590,24 @@ void send_local_shutdown(uint16_t port) {
     close_socket(s);
 }
 
+std::atomic<int64_t> g_app_pid{0};
+
+void terminate_dedicated_app_window() {
+    int64_t pid = g_app_pid.exchange(0);
+    if (pid <= 0) return;
+    // Brief grace period so JS window.close() can close the window first
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+#ifdef _WIN32
+    HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
+    if (h) {
+        TerminateProcess(h, 0);
+        CloseHandle(h);
+    }
+#else
+    ::kill(static_cast<pid_t>(pid), SIGTERM);
+#endif
+}
+
 void launch_dedicated_app_window(const std::string& url, uint16_t port,
                                  const std::filesystem::path& profile_dir) {
     std::filesystem::create_directories(profile_dir);
@@ -631,11 +651,13 @@ void launch_dedicated_app_window(const std::string& url, uint16_t port,
                            nullptr, nullptr, &si, &pi)) {
             CloseHandle(pi.hThread);
             HANDLE proc = pi.hProcess;
+            g_app_pid.store(static_cast<int64_t>(pi.dwProcessId));
             std::cout << " Dedicated App Window launched (" << browser_exe << ")\n";
             std::thread([proc, port]() {
                 ULONGLONG t0 = GetTickCount64();
                 WaitForSingleObject(proc, INFINITE);
                 CloseHandle(proc);
+                g_app_pid.store(0);
                 // Only auto-shutdown if the dedicated window actually ran (> 2s)
                 if (GetTickCount64() - t0 > 2000) {
                     send_local_shutdown(port);
@@ -692,11 +714,13 @@ void launch_dedicated_app_window(const std::string& url, uint16_t port,
                   static_cast<char*>(nullptr));
             _exit(127);
         } else if (pid > 0) {
+            g_app_pid.store(static_cast<int64_t>(pid));
             std::cout << " Dedicated App Window launched (" << browser_exe << ")\n";
             std::thread([pid, port]() {
                 auto t0 = std::time(nullptr);
                 int status = 0;
                 waitpid(pid, &status, 0);
+                g_app_pid.store(0);
                 if (std::time(nullptr) - t0 > 2) {
                     send_local_shutdown(port);
                 }
@@ -1139,6 +1163,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
     }
 
     close_socket(server);
+    terminate_dedicated_app_window();
 #ifdef _WIN32
     WSACleanup();
 #endif

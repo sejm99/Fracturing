@@ -1,13 +1,23 @@
 # Changelog — GDS2MEBES Studio (`Fracturing`)
 
 이 문서는 **GDS2MEBES Studio**의 모든 기능 추가, 버그 수정, 개선 이력을 시간순(최신순)으로 관리합니다.  
-**만든이 (Author):** DBH 서정민 (`sejm21@gmail.com`)
+**저작권 / 만든이 (Copyright / Author):** © DB HiTek Mask팀 서정민 수석 · Principal Engineer Jeongmin Seo, Mask Team, DB HiTek (`sejm21@gmail.com`)
 
 ---
 
 ## [Unreleased]
 
-- **사용 매뉴얼 그림 설명 보강 (`사용 매뉴얼` 탭)**:
+- **뷰어 패널 바둑판 배열 & 드래그 배치 + 네비게이션 미니맵 추가**:
+  - 뷰어 패널(`네비게이션`, `칩 면적 & 덴시티`, `Layer Info`, `측정 결과`)을 **`우측 1열` / `우측 바둑판 (2열)` / `하단 바둑판 (2×2)`** 모드로 전환 가능하며, 각 패널 상단 핸들(`⋮⋮`)을 **드래그 앤 드롭**해 원하는 순서로 자유 배치 (`localStorage` 자동 저장, `↺ 배치` 초기화 버튼 지원)
+  - **`🧭 네비게이션 (Overview Minimap)`** 패널 추가: 전체 칩 미리보기 위에 현재 화면 영역(노란 사각형) 실시간 표시, 미니맵 클릭/드래그로 즉시 이동, `X, Y (µm)` **좌표 직접 이동**, `원점` / `전체` 빠른 이동 지원
+- **글로벌 다국어 지원 (한국어 / English 2개 언어 버전)**:
+  - 상단 헤더에 **`🇰🇷 한국어 / 🇺🇸 EN`** 언어 전환 스위치 추가 (`localStorage` 자동 저장)
+  - 변환기, 멀티 포맷 CAD 뷰어, 툴바/사이드바, 모달, 매뉴얼 탭 등 전체 UI를 실시간으로 한국어/영어로 전환
+- **저작권(Copyright) 표기 업데이트**:
+  - GUI 헤더·하단 푸터·매뉴얼·CLI `--help`·`README.md`에 `© DB HiTek Mask팀 서정민 수석` / `© DB HiTek Mask Team — Jeongmin Seo, Principal Engineer (sejm21@gmail.com)` 반영
+- **`종료 / Exit` 버튼 프로그램 완전 종료 개선**:
+  - `종료` 클릭 시 `/api/shutdown`으로 백그라운드 서버를 종료하고 `window.close()` 및 전용 앱 창 프로세스까지 깔끔하게 자동 종료되도록 개선
+- **사용 매뉴얼 그림 설명 보강 (`사용 매뉴얼` 탭)** (`1e4adaf`):
   - **인접 사다리꼴 병합** 원리(직교 패턴 Shot 절감, 사선 패턴 AU 격자 스냅 시 Off-grid 꺾임 방지) SVG 그림 비교 추가
   - **MEBES Stripe (수평 띠 분할)** 구조(`S0, S1, S2…` 경계 분할·로컬 Y 좌표·E-beam 스캔 방향) SVG 그림 설명 추가
   - Batch 테이블 **`규칙` 열 (`✓ 12.2`)** 및 덴시티 맵 **`8×8` 등분 vs `크기 (µm)` 고정 윈도우** 상세 설명 추가

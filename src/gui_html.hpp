@@ -109,7 +109,11 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
 
   /* CAD Viewer Layout */
   .viewer-grid { display: grid; grid-template-columns: 1fr 355px; gap: 14px; align-items: stretch; }
-  @media (max-width: 1024px) { .viewer-grid { grid-template-columns: 1fr; } }
+  .viewer-grid.layout-right-1 { grid-template-columns: 1fr 355px; }
+  .viewer-grid.layout-right-2 { grid-template-columns: 1fr 640px; }
+  .viewer-grid.layout-bottom-grid { grid-template-columns: 1fr; }
+  @media (max-width: 1200px) { .viewer-grid.layout-right-2 { grid-template-columns: 1fr; } }
+  @media (max-width: 1024px) { .viewer-grid, .viewer-grid.layout-right-1 { grid-template-columns: 1fr; } }
   .canvas-box {
     display: flex; flex-direction: column; background: #070b14;
     border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
@@ -129,10 +133,26 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
     background: #131c2e; border: 1px solid var(--border); border-radius: 10px;
     padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 700px; overflow-y: auto;
   }
+  .sidebar.grid-tiles {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+    align-content: start; max-height: none; overflow-y: visible;
+  }
+  @media (max-width: 720px) { .sidebar.grid-tiles { grid-template-columns: 1fr; } }
   .panel-sec {
     background: rgba(15,23,42,0.55); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+    transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
   }
-  .panel-sec h3 { margin: 0 0 8px; font-size: 12.5px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+  .panel-sec.dragging { opacity: 0.45; border-style: dashed; }
+  .panel-sec.drag-over { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,0.35); }
+  .panel-sec h3 { margin: 0 0 8px; font-size: 12.5px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .drag-handle {
+    cursor: grab; color: var(--muted); padding: 0 4px 0 0; user-select: none; font-size: 13px; letter-spacing: -1px;
+  }
+  .drag-handle:active { cursor: grabbing; }
+  #navCanvas {
+    width: 100%; height: 150px; display: block; background: #050811;
+    border: 1px solid var(--border); border-radius: 6px; cursor: crosshair;
+  }
   .kv { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; border-bottom: 1px solid rgba(51,65,85,0.4); }
   .kv span:first-child { color: var(--muted); }
   .layer-item {
@@ -169,9 +189,12 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
     <button id="navViewer" class="nav-tab" onclick="switchMainView('viewer')">멀티 포맷 CAD 뷰어</button>
     <button id="navManual" class="nav-tab" onclick="switchMainView('manual')">📖 사용 매뉴얼</button>
   </div>
-  <div class="row">
-    <span class="muted" style="font-size:11.5px;">DBH 서정민 · sejm21@gmail.com</span>
-    <button class="danger small" onclick="shutdownServer()">종료</button>
+  <div class="row" style="gap:8px;">
+    <div class="row" style="gap:2px;background:#0b1120;border:1px solid var(--border);border-radius:7px;padding:2px;" title="언어 전환 / Switch Language">
+      <button id="langKoBtn" class="small" style="padding:2px 7px;font-size:11px;border:none;background:var(--accent);color:#0f172a;font-weight:700;" onclick="setLang('ko')">한국어</button>
+      <button id="langEnBtn" class="small" style="padding:2px 7px;font-size:11px;border:none;background:transparent;color:var(--muted);" onclick="setLang('en')">EN</button>
+    </div>
+    <button id="btnExitApp" class="danger small" onclick="shutdownServer()">종료</button>
   </div>
 </header>
 
@@ -324,7 +347,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
 
   <!-- ==================== VIEW 2: MULTI-FORMAT CAD VIEWER ==================== -->
   <div id="viewViewer" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
-    <!-- Top File Loader & Save As OASIS Bar -->
+    <!-- Top File Loader, Save As OASIS & Panel Layout Bar -->
     <section class="card" style="padding:12px 16px;">
       <div class="row" style="justify-content:space-between;">
         <div class="row">
@@ -332,15 +355,24 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
           <input id="overlayFileInput" type="file" multiple class="hidden" />
           <button class="success" onclick="openExportOasModal()" title="열린 레이어를 OASIS (.oas) 파일로 저장">다른 이름으로 저장</button>
           <button class="danger small" onclick="clearAllOverlayLayers()">전체 비우기</button>
+          <div class="row" style="gap:4px;margin-left:4px;padding-left:8px;border-left:1px solid var(--border);">
+            <span class="muted" style="font-size:11px;">패널 배치</span>
+            <select id="panelLayoutMode" style="padding:4px 7px;font-size:11.5px;" onchange="setPanelLayout(this.value)" title="패널 배열 방식 변경 (드래그하여 순서 자유 변경 가능)">
+              <option value="right-1" selected>우측 1열</option>
+              <option value="right-2">우측 바둑판 (2열)</option>
+              <option value="bottom-grid">하단 바둑판 (2×2)</option>
+            </select>
+            <button class="small" style="padding:4px 7px;font-size:11px;" onclick="resetPanelLayout()" title="패널 배치 및 순서 초기화">↺ 배치</button>
+          </div>
         </div>
-        <div class="row" style="flex:1;min-width:260px;max-width:520px;">
+        <div class="row" style="flex:1;min-width:240px;max-width:440px;">
           <input id="overlayLocalPath" type="text" placeholder="로컬 파일 경로 (.gds, .oas, .00, .jb)" style="flex:1;" />
           <button class="small" onclick="addOverlayByPath()">경로 추가</button>
         </div>
       </div>
     </section>
 
-    <div class="viewer-grid">
+    <div id="viewerGrid" class="viewer-grid layout-right-1">
       <!-- Left: Canvas + Measurement Toolbars -->
       <div class="canvas-box" id="viewerDropArea">
         <!-- Row 1: Measurement & Zoom Tool Selector -->
@@ -385,12 +417,32 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- Right Sidebar: Chip Area/Density + Overlay Layers -->
-      <aside class="sidebar">
-        <!-- Chip Area & Pattern Density -->
-        <div class="panel-sec">
+      <!-- Draggable Dock Panels (1-Col Sidebar or 2x2 Tile Grid) -->
+      <aside id="viewerPanels" class="sidebar">
+        <!-- Panel 1: Navigation Minimap & Go-To Coordinate -->
+        <div class="panel-sec draggable-panel" data-panel-id="nav" draggable="true">
           <h3>
-            <span>칩 면적 &amp; 패턴 덴시티</span>
+            <span><span class="drag-handle" title="드래그하여 패널 순서 변경">⋮⋮</span>🧭 네비게이션</span>
+            <div class="row" style="gap:4px;">
+              <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="navJumpOrigin()" title="원점 (0, 0)으로 이동">원점</button>
+              <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="fitView()" title="전체 영역 맞춤">전체</button>
+            </div>
+          </h3>
+          <canvas id="navCanvas" title="클릭 또는 드래그하여 원하는 위치로 바로 이동"></canvas>
+          <div class="row" style="gap:4px;margin-top:6px;align-items:center;font-size:11px;">
+            <span class="muted">X</span>
+            <input id="navGotoX" type="number" step="any" placeholder="0" style="width:70px;padding:2px 5px;font-size:11px;" onkeydown="if(event.key==='Enter') navGotoCoord();" />
+            <span class="muted">Y</span>
+            <input id="navGotoY" type="number" step="any" placeholder="0" style="width:70px;padding:2px 5px;font-size:11px;" onkeydown="if(event.key==='Enter') navGotoCoord();" />
+            <span class="muted">µm</span>
+            <button class="primary small" style="padding:2px 7px;font-size:10.5px;margin-left:auto;" onclick="navGotoCoord()">좌표 이동</button>
+          </div>
+        </div>
+
+        <!-- Panel 2: Chip Area & Pattern Density -->
+        <div class="panel-sec draggable-panel" data-panel-id="density" draggable="true">
+          <h3>
+            <span><span class="drag-handle" title="드래그하여 패널 순서 변경">⋮⋮</span>칩 면적 &amp; 패턴 덴시티</span>
             <div class="row" style="gap:4px;">
               <select id="densityGridN" style="padding:2px 5px;font-size:11px;" onchange="onDensityModeChange()">
                 <option value="8">8×8 등분</option>
@@ -421,39 +473,40 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
           <div id="densityStats" class="muted">열린 레이어가 없습니다.</div>
         </div>
 
-        <!-- Layer Info Stack -->
-        <div class="panel-sec">
+        <!-- Panel 3: Layer Info Stack -->
+        <div class="panel-sec draggable-panel" data-panel-id="layers" draggable="true">
           <h3>
-            <span>Layer Info (<span id="layerCountBadge">0</span>)</span>
+            <span><span class="drag-handle" title="드래그하여 패널 순서 변경">⋮⋮</span>Layer Info (<span id="layerCountBadge">0</span>)</span>
           </h3>
-          <div id="overlayLayerList" style="display:flex;flex-direction:column;gap:6px;">
+          <div id="overlayLayerList" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;">
             <div class="muted">GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.</div>
+          </div>
+        </div>
+
+        <!-- Panel 4: Measurements -->
+        <div class="panel-sec draggable-panel" data-panel-id="measurements" draggable="true">
+          <h3>
+            <span><span class="drag-handle" title="드래그하여 패널 순서 변경">⋮⋮</span>📏 측정 결과 (<span id="measCountBadge">0</span>)</span>
+            <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="clearMeasurements()">초기화 [K]</button>
+          </h3>
+          <div id="measurementsList" style="display:flex;flex-direction:column;gap:5px;max-height:200px;overflow-y:auto;">
+            <div class="muted">상단 측정 도구를 선택해 캔버스를 클릭하면 결과가 여기에 표시됩니다.</div>
           </div>
         </div>
       </aside>
     </div>
-
-    <!-- Bottom Full-Width Measurements Panel -->
-    <section class="card" style="padding:12px 16px;">
-      <div class="card-title" style="margin-bottom:8px;">
-        <span>📏 측정 결과 (<span id="measCountBadge">0</span>)</span>
-        <button class="small" onclick="clearMeasurements()">측정 전체 초기화 [K]</button>
-      </div>
-      <div id="measurementsList" style="display:flex;flex-direction:column;gap:5px;max-height:200px;overflow-y:auto;">
-        <div class="muted">상단 측정 도구를 선택해 캔버스를 클릭하면 결과가 여기에 표시됩니다.</div>
-      </div>
-    </section>
   </div>
 
   <!-- ==================== VIEW 3: BUILT-IN MANUAL ==================== -->
   <div id="viewManual" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
+    <div id="manualKo" style="display:flex;flex-direction:column;gap:16px;">
     <section class="card" style="border-color:rgba(56,189,248,0.4);background:linear-gradient(135deg,#1e293b,#132238);">
       <div class="card-title" style="margin-bottom:8px;">
         <span style="font-size:18px;">📖 GDS2MEBES Studio 사용 매뉴얼</span>
-        <span class="badge">v1.0 · Cross-Platform (Windows / Linux / macOS)</span>
+        <span class="badge">v1.2 · Cross-Platform (Windows / Linux / macOS)</span>
       </div>
       <div class="row" style="gap:20px;font-size:13.5px;margin-top:6px;">
-        <div><b>만든이 (Author):</b> DBH 서정민</div>
+        <div><b>저작권 / 만든이 (Copyright):</b> © DB HiTek Mask팀 서정민 수석</div>
         <div><b>문의 / 이메일:</b> <a href="mailto:sejm21@gmail.com" style="color:var(--accent);text-decoration:none;">sejm21@gmail.com</a></div>
       </div>
       <div class="muted" style="margin-top:8px;">
@@ -731,8 +784,169 @@ gds2mebes --view-job ./mebes_out/mask_job.jb
 gds2mebes --density design.gds --density-out density_report.txt --grid 16
 gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre>
     </section>
+    </div>
+
+    <!-- English User Manual -->
+    <div id="manualEn" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
+      <section class="card" style="border-color:rgba(56,189,248,0.4);background:linear-gradient(135deg,#1e293b,#132238);">
+        <div class="card-title" style="margin-bottom:8px;">
+          <span style="font-size:18px;">📖 GDS2MEBES Studio User Manual</span>
+          <span class="badge">v1.2 · Cross-Platform (Windows / Linux / macOS)</span>
+        </div>
+        <div class="row" style="gap:20px;font-size:13.5px;margin-top:6px;">
+          <div><b>Copyright / Author:</b> © DB HiTek Mask Team — Jeongmin Seo, Principal Engineer</div>
+          <div><b>Contact / Email:</b> <a href="mailto:sejm21@gmail.com" style="color:var(--accent);text-decoration:none;">sejm21@gmail.com</a></div>
+        </div>
+        <div class="muted" style="margin-top:8px;">
+          All-in-one Mask Data Preparation (MDP) tool for fracturing GDSII layouts into MEBES (Mode 4 / Mode 5) and overlaying, measuring, analyzing pattern density, and exporting GDS / OASIS / MEBES / Job Deck files in a single CAD viewer.
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><span>1. GDS → MEBES Batch Fracturing</span></div>
+        <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
+          <li><b>Step 1 — Load GDSII:</b> Drag &amp; drop a <code>.gds</code> file or enter a local path to automatically scan Top Cell and all <code>Layer:Datatype</code> entries.</li>
+          <li><b>Step 2 — Configure MEBES 12.2 Naming &amp; Options:</b> Validates the standard MEBES <b>12.2 filename rule</b> (max 12-char base + 2-char extension, e.g. <code>MASK_M1_L01.01</code>) in real time. Supports <code>1X / 2X / 4X (ASML Reticle) / 5X (Stepper)</code> scaling, <code>Mirror X/Y</code>, single/merged layers (<code>1:0+2:0</code>), and wildcard datatypes (<code>10:*</code>).</li>
+          <li><b>Batch Text (<code>batch.txt</code>):</b> Edit, save, or import multi-layer batch jobs in plain text.</li>
+          <li><b>Step 3 — Run Batch:</b> Generates all MEBES files plus an auto-generated <code>mask_job.jb</code> Job Deck in the output folder.</li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><span>2. Multi-Format Overlay CAD Viewer</span></div>
+        <ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
+          <li><b>Supported Formats:</b> <code>GDSII (.gds)</code>, <code>OASIS (.oas)</code>, <code>MEBES (.00 / .01)</code>, <code>Job Deck (.jb / .job / custom)</code></li>
+          <li><b>Overlay Comparison:</b> Open multiple files simultaneously in the same µm coordinate space (e.g. overlay fractured MEBES or 4X Job Deck onto original 1X GDS).</li>
+          <li><b>Per-DB Transform:</b> In <b>Layer Info</b>, shift coordinates, align center to <code>(0,0)</code>, or toggle <code>×4 / ×0.25 / ×5 / ×0.2</code> scale independently per file group.</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><span>3. Measurement Tools · Mouse Controls · Shortcuts</span></div>
+        <table>
+          <thead><tr><th style="width:175px;">Tool / Shortcut</th><th>Usage</th></tr></thead>
+          <tbody>
+            <tr><td><b>🔍 Drag Zoom [Z]</b></td><td><b>Left-drag Down: Zoom In</b> / <b>Left-drag Up: Zoom Out</b></td></tr>
+            <tr><td><b>🖐 Pan [P]</b></td><td><b>Right-drag</b> anywhere, middle-drag, left-drag in <code>P</code> mode, or Arrow keys</td></tr>
+            <tr><td><b>Fit [F] / [+][-]</b></td><td><code>F</code> (or <code>Home</code>): Fit all · <code>+</code>/<code>-</code> or mouse wheel: Zoom</td></tr>
+            <tr><td><b>📏 Free Ruler [R]</b></td><td>Click two points for distance (<code>D</code>), <code>ΔX</code>, <code>ΔY</code>, angle, and center <code>C=(cx, cy)</code></td></tr>
+            <tr><td><b>📐 45° Snap [4]</b></td><td>Snaps to 0° / 45° / 90° / 135° directions</td></tr>
+            <tr><td><b>🎯 Corner-to-Corner [C]</b></td><td>Auto-snaps to nearest polygon vertices for exact vertex distance</td></tr>
+            <tr><td><b>🎯↔ Corner-to-Edge [X]</b></td><td>1) Click vertex (corner) → 2) Click target edge for perpendicular distance</td></tr>
+            <tr><td><b>↔ Edge-to-Edge [E]</b></td><td>Click two edges for perpendicular CD / Space measurement</td></tr>
+            <tr><td><b>∠ 3-Point Angle [A]</b></td><td>Click Point 1 → Vertex → Point 3 for interior &amp; supplementary angle (°)</td></tr>
+            <tr><td><b>Toggles / Clear</b></td><td><code>D</code>: Density Map · <code>S</code>: Stripes · <code>O</code>: Outline · <code>I</code>: Fill · <code>K</code>: Clear · <code>ESC</code>: Cancel</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><span>4. Chip Area, Pattern Density (.txt) &amp; Save As OASIS (.oas)</span></div>
+        <ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
+          <li><b>Grid Division vs Fixed Window (µm):</b> <code>8×8 / 16×16 / 32×32</code> divides the chip into N×N equal tiles (not µm). Select <b>Size (µm)</b> to compute Local Density with fixed <code>W × H µm</code> windows (presets: <code>10 / 50 / 100 / 500 µm / 1mm</code> or custom).</li>
+          <li><b>Density Text Report:</b> Click <b>Report (.txt)</b> to download chip summary, per-layer breakdown, Min/Max/Avg/StdDev (with tile µm coordinates), and the density matrix.</li>
+          <li><b>Save As OASIS (<code>.oas</code>):</b> Export visible or all viewer layers to SEMI P39 <code>.oas</code> with optional scale (<code>0.25</code> for 4X→1X Wafer, <code>0.2</code> for 5X→1X Wafer, <code>4.0</code>, <code>5.0</code>, or custom).</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><span>5. Key Options &amp; Glossary (Illustrated Guide)</span></div>
+        <div style="display:flex;flex-direction:column;gap:14px;font-size:13px;">
+          <div style="background:#0d1322;border:1px solid var(--border);border-radius:8px;padding:12px;">
+            <div style="font-weight:700;color:var(--accent);margin-bottom:6px;">① Batch Table <code>Rule</code> Column (<span style="color:#4ade80;">✓ 12.2</span>)</div>
+            <ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;">
+              <li>Real-time validator for standard <b>MEBES 12.2 filenames</b>.</li>
+              <li><b>Base name:</b> max <b>12 chars</b> (<code>A–Z</code>, <code>0–9</code>, <code>_</code>, <code>-</code>) · <b>Extension:</b> exactly <b>2 chars</b> (e.g. <code>MASK_M1_L01.01</code> → <span style="color:#4ade80;font-weight:700;">✓ 12.2</span>).</li>
+            </ul>
+          </div>
+
+          <div style="background:#0d1322;border:1px solid var(--border);border-radius:8px;padding:12px;">
+            <div style="font-weight:700;color:var(--accent);margin-bottom:6px;">② Vertical Trapezoid Coalescing — <code>Enabled (Recommended)</code></div>
+            <p style="margin:0 0 10px 0;color:var(--muted);line-height:1.55;">
+              Horizontal scanline fracturing cuts at every polygon vertex Y-coordinate, creating redundant stacked trapezoids with identical slopes.
+              Enabling <b>Vertical Coalescing</b> merges contiguous trapezoids in <code>double</code> precision <b>before</b> integer AU grid snapping,
+              <b>(A) reducing shot count &amp; file size</b> and <b>(B) preventing mid-edge ±0.5 AU rounding kinks on slanted edges</b>.
+            </p>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+              <div style="background:#0a0f1c;border:1px solid var(--border);border-radius:6px;padding:8px;">
+                <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
+                  <b style="color:#fbbf24;">Merge OFF (4 Shots)</b>
+                  <span style="color:#4ade80;">→ Merge ON (2 Shots, -50%)</span>
+                </div>
+                <svg viewBox="0 0 300 140" style="width:100%;height:auto;display:block;">
+                  <line x1="8" y1="46" x2="132" y2="46" stroke="#fbbf24" stroke-width="1" stroke-dasharray="3 2"/>
+                  <line x1="8" y1="92" x2="132" y2="92" stroke="#fbbf24" stroke-width="1" stroke-dasharray="3 2"/>
+                  <rect x="20" y="12" width="44" height="34" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.4"/>
+                  <rect x="20" y="46" width="44" height="46" fill="#a78bfa" fill-opacity="0.28" stroke="#a78bfa" stroke-width="1.4"/>
+                  <rect x="20" y="92" width="44" height="34" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.4"/>
+                  <rect x="64" y="46" width="54" height="46" fill="#34d399" fill-opacity="0.26" stroke="#34d399" stroke-width="1.4"/>
+                  <text x="42" y="33" text-anchor="middle" font-size="11" fill="#e2e8f0">#1</text>
+                  <text x="42" y="73" text-anchor="middle" font-size="11" fill="#e2e8f0">#2</text>
+                  <text x="42" y="113" text-anchor="middle" font-size="11" fill="#e2e8f0">#3</text>
+                  <text x="91" y="73" text-anchor="middle" font-size="11" fill="#e2e8f0">#4</text>
+                  <text x="150" y="74" text-anchor="middle" font-size="16" fill="#4ade80">→</text>
+                  <rect x="172" y="12" width="44" height="114" fill="#4ade80" fill-opacity="0.22" stroke="#4ade80" stroke-width="1.8"/>
+                  <rect x="216" y="46" width="54" height="46" fill="#34d399" fill-opacity="0.26" stroke="#34d399" stroke-width="1.4"/>
+                  <text x="194" y="73" text-anchor="middle" font-size="11" font-weight="700" fill="#e2e8f0">#1</text>
+                  <text x="243" y="73" text-anchor="middle" font-size="11" fill="#e2e8f0">#2</text>
+                </svg>
+              </div>
+              <div style="background:#0a0f1c;border:1px solid var(--border);border-radius:6px;padding:8px;">
+                <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
+                  <b style="color:#f87171;">Slanted OFF (±0.5 AU kink)</b>
+                  <span style="color:#4ade80;">→ ON (Clean straight edge)</span>
+                </div>
+                <svg viewBox="0 0 300 140" style="width:100%;height:auto;display:block;">
+                  <line x1="10" y1="94" x2="132" y2="94" stroke="#fbbf24" stroke-width="1" stroke-dasharray="3 2"/>
+                  <polygon points="24,16 56,16 102,94 24,94" fill="#38bdf8" fill-opacity="0.26" stroke="#38bdf8" stroke-width="1.4"/>
+                  <polygon points="24,94 102,94 126,124 24,124" fill="#a78bfa" fill-opacity="0.26" stroke="#a78bfa" stroke-width="1.4"/>
+                  <line x1="56" y1="16" x2="126" y2="124" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3 2" opacity="0.65"/>
+                  <circle cx="102" cy="94" r="7" fill="none" stroke="#f87171" stroke-width="1.8"/>
+                  <text x="150" y="74" text-anchor="middle" font-size="16" fill="#4ade80">→</text>
+                  <polygon points="174,16 206,16 276,124 174,124" fill="#4ade80" fill-opacity="0.22" stroke="#4ade80" stroke-width="1.8"/>
+                  <text x="218" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="#e2e8f0">1 Trapezoid</text>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <div style="background:#0d1322;border:1px solid var(--border);border-radius:8px;padding:12px;">
+            <div style="font-weight:700;color:var(--accent);margin-bottom:6px;">③ MEBES Stripes (Horizontal Y-Band Slicing) — <code>Stripe Height (AU)</code></div>
+            <p style="margin:0 0 8px 0;color:var(--muted);line-height:1.55;">
+              E-beam mask writers scan horizontally across fixed-height bands called <b>Stripes</b> (<code>S0, S1, S2…</code>, default <code>1024 AU</code>).
+              Trapezoids crossing a stripe boundary are clipped cleanly into upper/lower stripes with local Y coordinates (<code>0 .. Stripe Height</code>) sorted by X.
+              Press <b><code>S</code></b> in the viewer to toggle yellow Stripe boundary overlays.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><span>6. CLI Commands Summary</span></div>
+        <pre># Launch GUI &amp; CAD Viewer
+gds2mebes
+
+# Scan GDS &amp; generate 12.2 batch.txt
+gds2mebes --scan design.gds --gen-batch batch.txt
+
+# Run Batch Fracturing (4X / 5X supported via --scale or batch.txt)
+gds2mebes --batch batch.txt
+
+# Open MEBES or Job Deck directly in Viewer
+gds2mebes --view ./mebes_out/MASK_M1_L01.01
+gds2mebes --view-job ./mebes_out/mask_job.jb
+
+# Export Density Report (grid division or fixed µm window)
+gds2mebes --density design.gds --density-out density_report.txt --grid 16
+gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre>
+      </section>
+    </div>
   </div>
 </main>
+
+<footer id="appFooter" style="text-align:center;padding:8px 16px 14px;font-size:11.5px;color:var(--muted);border-top:1px solid rgba(51,65,85,0.45);">
+  Copyright © 2026 DB HiTek Mask팀 서정민 수석 (sejm21@gmail.com) · GDS2MEBES Studio
+</footer>
 
 <!-- Save As OASIS (.oas) Modal -->
 <div id="oasModal" class="modal-bg hidden" onclick="if(event.target===this) closeOasModal()">
@@ -1952,11 +2166,15 @@ function renderCanvas() {
     ctx.fillStyle = "#64748b";
     ctx.font = "14px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("GDS / OASIS / MEBES / Job Deck 파일을 드래그하거나 '파일 오픈'을 클릭하세요", w * 0.5, h * 0.5);
+    const emptyHint = (typeof currentLang !== "undefined" && currentLang === "en")
+      ? "Drag & drop GDS / OASIS / MEBES / Job Deck files or click 'Open File'"
+      : "GDS / OASIS / MEBES / Job Deck 파일을 드래그하거나 '파일 오픈'을 클릭하세요";
+    ctx.fillText(emptyHint, w * 0.5, h * 0.5);
     ctx.textAlign = "left";
   }
 
   document.getElementById("statusZoom").textContent = `Scale: ${cam.scale.toFixed(2)} px/µm`;
+  if (typeof renderNavMinimap === "function") renderNavMinimap();
 }
 
 // ==================== CANVAS MOUSE & KEYBOARD EVENTS ====================
@@ -2222,10 +2440,486 @@ async function executeExportOas() {
   closeOasModal();
 }
 
+// ==================== NAVIGATION MINIMAP & DRAGGABLE TILE PANELS ====================
+let navMapState = null;
+let navDragging = false;
+
+function renderNavMinimap() {
+  const nc = document.getElementById("navCanvas");
+  if (!nc || !nc.clientWidth || !nc.clientHeight) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = nc.clientWidth, h = nc.clientHeight;
+  if (nc.width !== Math.round(w * dpr) || nc.height !== Math.round(h * dpr)) {
+    nc.width = Math.round(w * dpr);
+    nc.height = Math.round(h * dpr);
+  }
+  const nctx = nc.getContext("2d");
+  nctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  nctx.fillStyle = "#050811";
+  nctx.fillRect(0, 0, w, h);
+
+  const bb = getCombinedBBox();
+  if (!bb) {
+    navMapState = null;
+    nctx.fillStyle = "#64748b";
+    nctx.font = "11px sans-serif";
+    nctx.textAlign = "center";
+    nctx.fillText(currentLang === "en" ? "No layout loaded" : "레이어 없음", w * 0.5, h * 0.5 + 4);
+    nctx.textAlign = "left";
+    return;
+  }
+
+  const bw = Math.max(1e-6, bb.maxX - bb.minX);
+  const bh = Math.max(1e-6, bb.maxY - bb.minY);
+  const cx = (bb.minX + bb.maxX) * 0.5;
+  const cy = (bb.minY + bb.maxY) * 0.5;
+  const scale = Math.min((w * 0.86) / bw, (h * 0.86) / bh);
+  navMapState = { cx, cy, scale, w, h, bb };
+
+  const toNav = (wx, wy) => [(wx - cx) * scale + w * 0.5, h * 0.5 - (wy - cy) * scale];
+
+  // Chip BBox outline
+  const [bx0, by1] = toNav(bb.minX, bb.minY);
+  const [bx1, by0] = toNav(bb.maxX, bb.maxY);
+  nctx.strokeStyle = "rgba(148,163,184,0.35)";
+  nctx.lineWidth = 1;
+  nctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+
+  // Origin crosshair if inside/near bbox
+  const [ox, oy] = toNav(0, 0);
+  if (ox >= 0 && ox <= w && oy >= 0 && oy <= h) {
+    nctx.strokeStyle = "rgba(148,163,184,0.28)";
+    nctx.beginPath();
+    nctx.moveTo(ox, 0); nctx.lineTo(ox, h);
+    nctx.moveTo(0, oy); nctx.lineTo(w, oy);
+    nctx.stroke();
+  }
+
+  // Fast overview of visible layers
+  for (const L of overlayLayers) {
+    if (!L.visible) continue;
+    nctx.fillStyle = L.color;
+    nctx.globalAlpha = 0.55;
+    const shapes = L.shapes;
+    const step = shapes.length > 2500 ? Math.ceil(shapes.length / 2500) : 1;
+    for (let idx = 0; idx < shapes.length; idx += step) {
+      const s = shapes[idx];
+      if (s.length < 7) continue;
+      nctx.beginPath();
+      const [sx0, sy0] = toNav(s[1], s[2]);
+      nctx.moveTo(sx0, sy0);
+      for (let i = 3; i + 1 < s.length; i += 2) {
+        const [sx, sy] = toNav(s[i], s[i + 1]);
+        nctx.lineTo(sx, sy);
+      }
+      nctx.closePath();
+      nctx.fill();
+    }
+  }
+  nctx.globalAlpha = 1.0;
+
+  // Draw current main viewport rectangle
+  const [vMinX, vMaxY] = screenToWorld(0, 0);
+  const [vMaxX, vMinY] = screenToWorld(canvas.clientWidth, canvas.clientHeight);
+  const [rx0, ry0] = toNav(vMinX, vMaxY);
+  const [rx1, ry1] = toNav(vMaxX, vMinY);
+  const rw = Math.max(4, rx1 - rx0);
+  const rh = Math.max(4, ry1 - ry0);
+  nctx.fillStyle = "rgba(250, 204, 21, 0.14)";
+  nctx.fillRect(rx0, ry0, rw, rh);
+  nctx.strokeStyle = "#facc15";
+  nctx.lineWidth = 1.6;
+  nctx.strokeRect(rx0, ry0, rw, rh);
+
+  // Center dot
+  const [ccx, ccy] = toNav(cam.x, cam.y);
+  nctx.fillStyle = "#38bdf8";
+  nctx.beginPath(); nctx.arc(ccx, ccy, 2.5, 0, Math.PI * 2); nctx.fill();
+}
+
+function navPanToPointer(e) {
+  if (!navMapState) return;
+  const nc = document.getElementById("navCanvas");
+  const rect = nc.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const wx = (mx - navMapState.w * 0.5) / navMapState.scale + navMapState.cx;
+  const wy = (navMapState.h * 0.5 - my) / navMapState.scale + navMapState.cy;
+  cam.x = wx;
+  cam.y = wy;
+  const gx = document.getElementById("navGotoX");
+  const gy = document.getElementById("navGotoY");
+  if (gx) gx.value = wx.toFixed(2);
+  if (gy) gy.value = wy.toFixed(2);
+  renderCanvas();
+}
+
+(function bindNavCanvasEvents() {
+  const nc = document.getElementById("navCanvas");
+  if (!nc) return;
+  nc.addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    navDragging = true;
+    navPanToPointer(e);
+  });
+  window.addEventListener("mousemove", e => {
+    if (!navDragging) return;
+    navPanToPointer(e);
+  });
+  window.addEventListener("mouseup", () => { navDragging = false; });
+})();
+
+function navGotoCoord() {
+  const x = parseFloat(document.getElementById("navGotoX").value);
+  const y = parseFloat(document.getElementById("navGotoY").value);
+  if (!isFinite(x) || !isFinite(y)) return;
+  cam.x = x;
+  cam.y = y;
+  renderCanvas();
+}
+
+function navJumpOrigin() {
+  cam.x = 0;
+  cam.y = 0;
+  const gx = document.getElementById("navGotoX");
+  const gy = document.getElementById("navGotoY");
+  if (gx) gx.value = "0";
+  if (gy) gy.value = "0";
+  renderCanvas();
+}
+
+// Panel Tile-Grid Layout & Drag-and-Drop Reordering
+const DEFAULT_PANEL_ORDER = ["nav", "density", "layers", "measurements"];
+
+function setPanelLayout(mode, silent) {
+  const grid = document.getElementById("viewerGrid");
+  const panels = document.getElementById("viewerPanels");
+  const sel = document.getElementById("panelLayoutMode");
+  if (!grid || !panels) return;
+  const valid = ["right-1", "right-2", "bottom-grid"].includes(mode) ? mode : "right-1";
+  grid.classList.remove("layout-right-1", "layout-right-2", "layout-bottom-grid");
+  grid.classList.add("layout-" + valid);
+  panels.classList.toggle("grid-tiles", valid !== "right-1");
+  if (sel) sel.value = valid;
+  if (!silent) {
+    try { localStorage.setItem("gds2mebes_panel_layout", valid); } catch (_) {}
+  }
+  setTimeout(() => renderCanvas(), 30);
+}
+
+function applyPanelOrder(order) {
+  const container = document.getElementById("viewerPanels");
+  if (!container || !Array.isArray(order)) return;
+  for (const pid of order) {
+    const el = container.querySelector(`.draggable-panel[data-panel-id="${pid}"]`);
+    if (el) container.appendChild(el);
+  }
+}
+
+function savePanelOrder() {
+  const container = document.getElementById("viewerPanels");
+  if (!container) return;
+  const order = Array.from(container.querySelectorAll(".draggable-panel"))
+    .map(el => el.getAttribute("data-panel-id"));
+  try { localStorage.setItem("gds2mebes_panel_order", JSON.stringify(order)); } catch (_) {}
+}
+
+function resetPanelLayout() {
+  applyPanelOrder(DEFAULT_PANEL_ORDER);
+  savePanelOrder();
+  setPanelLayout("right-1");
+}
+
+function initPanelDragDrop() {
+  const container = document.getElementById("viewerPanels");
+  if (!container) return;
+
+  // Restore saved layout & order
+  try {
+    const savedLayout = localStorage.getItem("gds2mebes_panel_layout");
+    if (savedLayout) setPanelLayout(savedLayout, true);
+    const savedOrder = JSON.parse(localStorage.getItem("gds2mebes_panel_order") || "null");
+    if (Array.isArray(savedOrder) && savedOrder.length) applyPanelOrder(savedOrder);
+  } catch (_) {}
+
+  let draggedEl = null;
+  container.querySelectorAll(".draggable-panel").forEach(panel => {
+    panel.addEventListener("dragstart", e => {
+      // Don't start panel drag when interacting with inputs, selects, buttons, or minimap canvas
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+      if (["INPUT", "SELECT", "BUTTON", "TEXTAREA", "CANVAS"].includes(tag)) {
+        e.preventDefault();
+        return;
+      }
+      draggedEl = panel;
+      panel.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", panel.getAttribute("data-panel-id") || "");
+    });
+    panel.addEventListener("dragover", e => {
+      if (!draggedEl || draggedEl === panel) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      panel.classList.add("drag-over");
+    });
+    panel.addEventListener("dragleave", () => {
+      panel.classList.remove("drag-over");
+    });
+    panel.addEventListener("drop", e => {
+      e.preventDefault();
+      panel.classList.remove("drag-over");
+      if (!draggedEl || draggedEl === panel) return;
+      const items = Array.from(container.querySelectorAll(".draggable-panel"));
+      const fromIdx = items.indexOf(draggedEl);
+      const toIdx = items.indexOf(panel);
+      if (fromIdx < toIdx) {
+        container.insertBefore(draggedEl, panel.nextSibling);
+      } else {
+        container.insertBefore(draggedEl, panel);
+      }
+      savePanelOrder();
+      setTimeout(() => renderNavMinimap(), 20);
+    });
+    panel.addEventListener("dragend", () => {
+      if (draggedEl) draggedEl.classList.remove("dragging");
+      container.querySelectorAll(".draggable-panel").forEach(p => p.classList.remove("drag-over"));
+      draggedEl = null;
+    });
+  });
+}
+
+// ==================== GLOBAL I18N (KOREAN / ENGLISH) ====================
+let currentLang = (function() {
+  try { return localStorage.getItem("gds2mebes_lang") || "ko"; } catch (_) { return "ko"; }
+})();
+
+const KO_TO_EN = {
+  // Header & Footer & Panel Layout / Navigation
+  "패널 배치": "Panels",
+  "우측 1열": "Right 1-Col",
+  "우측 바둑판 (2열)": "Right Tile Grid (2-Col)",
+  "하단 바둑판 (2×2)": "Bottom Tile Grid (2×2)",
+  "↺ 배치": "↺ Layout",
+  "🧭 네비게이션": "🧭 Navigation",
+  "원점": "Origin",
+  "전체": "Fit",
+  "좌표 이동": "Go",
+  "초기화 [K]": "Clear [K]",
+  "GDS → MEBES 변환": "GDS → MEBES Convert",
+  "멀티 포맷 CAD 뷰어": "Multi-Format CAD Viewer",
+  "📖 사용 매뉴얼": "📖 User Manual",
+  "© DB HiTek Mask팀 서정민 수석 · sejm21@gmail.com": "© DB HiTek Mask Team · Jeongmin Seo, Principal Engineer · sejm21@gmail.com",
+  "Copyright © 2026 DB HiTek Mask팀 서정민 수석 (sejm21@gmail.com) · GDS2MEBES Studio": "Copyright © 2026 DB HiTek Mask Team — Jeongmin Seo, Principal Engineer (sejm21@gmail.com) · GDS2MEBES Studio",
+  "종료": "Exit",
+
+  // Converter Step 1
+  "GDSII 파일 불러오기": "Load GDSII File",
+  "파일을 올리면 셀과 레이어 목록이 자동으로 스캔됩니다": "Drop or select a GDS file to automatically scan cells and layers",
+  "GDS 파일(.gds, .gds2)을 여기로 드래그하거나 클릭해서 선택하세요": "Drag & drop a GDS file (.gds, .gds2) here, or click to browse",
+  "또는 아래에 로컬 PC 경로를 직접 입력할 수도 있습니다": "Or enter a local file path below",
+  "로컬 GDS 파일 경로 (예: C:\\data\\chip.gds)": "Local GDS file path (e.g. C:\\data\\chip.gds)",
+  "경로 스캔": "Scan Path",
+  "원본 GDS 뷰어로 보내기": "Open GDS in Viewer",
+
+  // Converter Step 2
+  "레이어별 MEBES 출력 설정 (12.2 파일명 & Batch)": "Per-Layer MEBES Output Settings (12.2 Naming & Batch)",
+  "12.2 이름 자동 맞춤": "Auto-Format 12.2 Names",
+  "batch.txt 불러오기": "Load batch.txt",
+  "batch.txt 저장": "Save batch.txt",
+  "(자동 감지)": "(Auto-detect)",
+  "출력 폴더 (Output Dir)": "Output Folder (Output Dir)",
+  "기본 MEBES Mode": "Default MEBES Mode",
+  "Mode 5 (32-bit 확장)": "Mode 5 (32-bit Extended)",
+  "Mode 4 (16-bit 컴팩트)": "Mode 4 (16-bit Compact)",
+  "기본 Address Unit (µm)": "Default Address Unit (µm)",
+  "마스크 배율 (Scale)": "Mask Scale",
+  "1X (Wafer 원본)": "1X (Wafer Original)",
+  "반전 (Mirror)": "Mirror",
+  "없음": "None",
+  "Mirror X (좌우 반전)": "Mirror X (Horizontal)",
+  "Mirror Y (상하 반전)": "Mirror Y (Vertical)",
+  "Mirror XY (상하좌우)": "Mirror XY (Both)",
+  "기본 Stripe Height (AU)": "Default Stripe Height (AU)",
+  "인접 사다리꼴 병합": "Merge Adjacent Trapezoids",
+  "사용 (권장)": "Enabled (Recommended)",
+  "사용 안 함": "Disabled",
+  "표 편집기": "Table Editor",
+  "Batch 텍스트 (batch.txt)": "Batch Text (batch.txt)",
+  "+ 레이어 추가": "+ Add Layer",
+  "전체 선택": "Select All",
+  "전체 해제": "Deselect All",
+  "선택": "Use",
+  "레이어": "Layer",
+  "MEBES 출력 파일명 (12.2)": "MEBES Output Filename (12.2)",
+  "규칙": "Rule",
+  "패턴 이름": "Pattern Name",
+  "삭제": "Del",
+  "텍스트 → 표에 반영": "Apply Text → Table",
+  "표 → 텍스트 새로고침": "Sync Table → Text",
+
+  // Converter Step 3
+  "일괄 Fracturing 실행 및 결과": "Run Batch Fracturing & Results",
+  "Job Deck(.jb) 오버랩 보기": "Open Job Deck (.jb) in Viewer",
+  "mask_job.jb 저장": "Save mask_job.jb",
+  "일괄 Fracturing 실행": "Run Batch Fracturing",
+  "GDS 파일을 불러온 뒤 실행 버튼을 눌러주세요.": "Load a GDS file and click Run Batch Fracturing.",
+  "상태": "Status",
+  "출력 파일": "Output File",
+  "크기": "Size",
+  "작업": "Actions",
+
+  // Viewer Toolbar & Sidebar
+  "파일 오픈": "Open File",
+  "다른 이름으로 저장": "Save As",
+  "전체 비우기": "Clear All",
+  "로컬 파일 경로 (.gds, .oas, .00, .jb)": "Local file path (.gds, .oas, .00, .jb)",
+  "경로 추가": "Add Path",
+  "🔍 줌 [Z]": "🔍 Zoom [Z]",
+  "🖐 이동 [P]": "🖐 Pan [P]",
+  "📏 줄자 [R]": "📏 Ruler [R]",
+  "🎯 코너 [C]": "🎯 Corner [C]",
+  "🎯↔ 코너·엣지 [X]": "🎯↔ C2E [X]",
+  "↔ 엣지 [E]": "↔ Edge [E]",
+  "∠ 각도 [A]": "∠ Angle [A]",
+  "전체맞춤 [F]": "Fit [F]",
+  "지우기 [K]": "Clear [K]",
+  "외곽선[O]": "Outline[O]",
+  "채우기[I]": "Fill[I]",
+  "MEBES색": "MEBES Color",
+  "덴시티맵[D]": "Density[D]",
+  "원점/플레이트": "Origin/Plate",
+  "좌드래그 위→아래: 확대 / 아래→위: 축소 · 우드래그: 이동 · 휠: 줌": "Left-drag Down: Zoom In / Up: Zoom Out · Right-drag: Pan · Wheel: Zoom",
+  "레이어: 0개": "Layers: 0",
+  "이동량: -": "Shift: -",
+  "칩 면적 & 패턴 덴시티": "Chip Area & Pattern Density",
+  "8×8 등분": "8×8 Grid",
+  "16×16 등분": "16×16 Grid",
+  "32×32 등분": "32×32 Grid",
+  "크기 (µm)": "Size (µm)",
+  "리포트 (.txt)": "Report (.txt)",
+  "윈도우": "Window",
+  "적용": "Apply",
+  "열린 레이어가 없습니다.": "No layers loaded.",
+  "활성 레이어가 없습니다.": "No active layers.",
+  "GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.": "Open multiple GDS, OASIS, MEBES, or Job Deck files to overlay and compare.",
+  "📏 측정 결과 (": "📏 Measurements (",
+  "측정 전체 초기화 [K]": "Clear All Measurements [K]",
+  "상단 측정 도구를 선택해 캔버스를 클릭하면 결과가 여기에 표시됩니다.": "Select a measurement tool above and click on the canvas to measure.",
+  "🎯 센터→(0,0)": "🎯 Center→(0,0)",
+  "⇄ 이동": "⇄ Shift",
+  "↺ 원복": "↺ Reset",
+  "전체 켜기": "All On",
+  "전체 끄기": "All Off",
+
+  // OASIS Save As Modal
+  "다른 이름으로 저장 — OASIS (.oas)": "Save As — OASIS (.oas)",
+  "닫기": "Close",
+  "저장 대상 레이어": "Target Layers",
+  "현재 체크된(표시 중인) 레이어만": "Visible (checked) layers only",
+  "뷰어에 열린 전체 레이어": "All open layers in viewer",
+  "OASIS 파일명 (다운로드용)": "OASIS Filename (Download)",
+  "Top Cell 이름": "Top Cell Name",
+  "출력 스케일 (Export Scale — Job Deck/MEBES → Wafer 1X 변환 시 0.25 또는 0.2 선택)": "Export Scale (Select 0.25 or 0.2 for 4X/5X Job Deck/MEBES → 1X Wafer)",
+  "1.0 (현재 뷰어 상태 그대로)": "1.0 (Keep current viewer scale)",
+  "직접 입력": "Custom",
+  "로컬 PC 경로에 직접 저장 (선택 — 비워두면 브라우저 다운로드)": "Save directly to local path (optional — leave blank to download)",
+  "예: ./mebes_out/merged_layout.oas": "e.g. ./mebes_out/merged_layout.oas",
+  "취소": "Cancel",
+  "OASIS (.oas) 저장": "Save OASIS (.oas)"
+};
+
+let isTranslatingDom = false;
+
+function translateNodeTree(root, lang) {
+  if (!root) return;
+  isTranslatingDom = true;
+  try {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let node;
+    while ((node = walker.nextNode())) {
+      const p = node.parentElement;
+      if (!p || p.tagName === "SCRIPT" || p.tagName === "STYLE" || p.closest("#manualKo") || p.closest("#manualEn")) continue;
+      if (node._koOrig === undefined) node._koOrig = node.nodeValue;
+      const orig = node._koOrig;
+      const trimmed = orig.trim();
+      if (!trimmed) continue;
+      if (lang === "en") {
+        if (KO_TO_EN[trimmed]) {
+          node.nodeValue = orig.replace(trimmed, KO_TO_EN[trimmed]);
+        }
+      } else {
+        node.nodeValue = orig;
+      }
+    }
+    root.querySelectorAll("input[placeholder], textarea[placeholder]").forEach(el => {
+      if (el.closest("#manualKo") || el.closest("#manualEn")) return;
+      if (el._koPh === undefined) el._koPh = el.getAttribute("placeholder") || "";
+      if (lang === "en" && KO_TO_EN[el._koPh]) el.setAttribute("placeholder", KO_TO_EN[el._koPh]);
+      else el.setAttribute("placeholder", el._koPh);
+    });
+  } finally {
+    isTranslatingDom = false;
+  }
+}
+
+function setLang(lang, silent) {
+  currentLang = (lang === "en") ? "en" : "ko";
+  if (!silent) {
+    try { localStorage.setItem("gds2mebes_lang", currentLang); } catch (_) {}
+  }
+  document.documentElement.lang = currentLang;
+
+  // Toggle language button styles
+  const bKo = document.getElementById("langKoBtn");
+  const bEn = document.getElementById("langEnBtn");
+  if (bKo && bEn) {
+    if (currentLang === "ko") {
+      bKo.style.background = "var(--accent)"; bKo.style.color = "#0f172a"; bKo.style.fontWeight = "700";
+      bEn.style.background = "transparent";   bEn.style.color = "var(--muted)"; bEn.style.fontWeight = "400";
+    } else {
+      bEn.style.background = "var(--accent)"; bEn.style.color = "#0f172a"; bEn.style.fontWeight = "700";
+      bKo.style.background = "transparent";   bKo.style.color = "var(--muted)"; bKo.style.fontWeight = "400";
+    }
+  }
+
+  // Toggle Korean / English User Manual
+  const mKo = document.getElementById("manualKo");
+  const mEn = document.getElementById("manualEn");
+  if (mKo && mEn) {
+    mKo.classList.toggle("hidden", currentLang === "en");
+    mEn.classList.toggle("hidden", currentLang !== "en");
+  }
+
+  translateNodeTree(document.body, currentLang);
+}
+
+// Keep dynamically rendered viewer panels translated when in English mode
+["overlayLayerList", "measurementsList", "densityStats"].forEach(id => {
+  const target = document.getElementById(id);
+  if (!target) return;
+  new MutationObserver(() => {
+    if (!isTranslatingDom && currentLang === "en") translateNodeTree(target, "en");
+  }).observe(target, { childList: true, subtree: true });
+});
+
 async function shutdownServer() {
-  if (!confirm("GDS2MEBES GUI 서버를 종료할까요?")) return;
-  await fetch("/api/shutdown", { method: "POST" }).catch(() => {});
-  document.body.innerHTML = '<div style="padding:40px;text-align:center;"><h2>서버가 종료되었습니다. 이 창을 닫으셔도 됩니다.</h2></div>';
+  const msg = (currentLang === "en")
+    ? "Exit GDS2MEBES Studio?"
+    : "GDS2MEBES Studio 프로그램을 종료할까요?";
+  if (!confirm(msg)) return;
+  try {
+    await fetch("/api/shutdown", { method: "POST", keepalive: true });
+  } catch (_) {}
+  try { window.open("", "_self"); window.close(); } catch (_) {}
+  try { window.close(); } catch (_) {}
+  const doneTitle = (currentLang === "en")
+    ? "GDS2MEBES Studio has been terminated."
+    : "GDS2MEBES Studio 프로그램이 종료되었습니다.";
+  const doneSub = (currentLang === "en")
+    ? "You may close this tab if it did not close automatically."
+    : "창이 자동으로 닫히지 않으면 이 탭을 닫아주세요.";
+  document.body.innerHTML = `<div style="padding:60px 24px;text-align:center;"><h2>${doneTitle}</h2><p style="color:#94a3b8;margin-top:8px;">${doneSub}</p></div>`;
 }
 
 // Drag & drop hooks
@@ -2248,6 +2942,8 @@ document.getElementById("batchFileInput").addEventListener("change", async e => 
 
 (async function init() {
   renderJobs();
+  initPanelDragDrop();
+  setLang(currentLang, true);
   try {
     const resp = await fetch("/api/initial-state");
     const st = await resp.json();

@@ -50,7 +50,8 @@ ctest --test-dir build -C Release --output-on-failure
 ./build/gds2mebes --density design.gds --density-out density_report.txt --grid 16
 ```
 
-## 만든이 (Author)
+## 만든이 & 저작권 (Author & Copyright)
 
-- **DBH 서정민** (`sejm21@gmail.com`)
+- **Copyright © DB HiTek Mask팀 서정민 수석** (`sejm21@gmail.com`)
+- **Copyright © DB HiTek Mask Team — Jeongmin Seo, Principal Engineer** (`sejm21@gmail.com`)
 

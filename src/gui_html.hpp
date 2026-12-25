@@ -904,6 +904,8 @@ function appendOverlayLayers(newLayers, switchToViewer) {
     L.color = col;
     L.opacity = 0.45;
     L.visible = true;
+    L.shiftX = 0.0;
+    L.shiftY = 0.0;
     overlayLayers.push(L);
     if (L.raw_text) {
       document.getElementById("jobRawPanel").classList.remove("hidden");
@@ -934,10 +936,98 @@ function removeOverlayLayer(idx) {
   renderCanvas();
 }
 
+function getGroupKey(L) {
+  return `${(L.source_format || "mebes").toLowerCase()}::${L.source_file || L.name}`;
+}
+
+function applyGroupDelta(groupKey, dx, dy) {
+  if (!isFinite(dx) || !isFinite(dy) || (dx === 0 && dy === 0)) return;
+  for (const L of overlayLayers) {
+    if (getGroupKey(L) !== groupKey) continue;
+    L.shiftX = (L.shiftX || 0) + dx;
+    L.shiftY = (L.shiftY || 0) + dy;
+    L.bbox_um[0] += dx; L.bbox_um[2] += dx;
+    L.bbox_um[1] += dy; L.bbox_um[3] += dy;
+    if (L.origin_um && L.origin_um.length >= 2) {
+      L.origin_um[0] += dx; L.origin_um[1] += dy;
+    }
+    for (const s of L.shapes) {
+      for (let i = 1; i + 1 < s.length; i += 2) {
+        s[i] += dx;
+        s[i + 1] += dy;
+      }
+    }
+  }
+  renderLayerSidebar();
+  recalcDensity();
+  renderCanvas();
+}
+
+function getGroupBBox(groupKey) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const L of overlayLayers) {
+    if (getGroupKey(L) !== groupKey || !L.shapes.length) continue;
+    const b = L.bbox_um;
+    if (b[2] > b[0] || b[3] > b[1]) {
+      minX = Math.min(minX, b[0]); minY = Math.min(minY, b[1]);
+      maxX = Math.max(maxX, b[2]); maxY = Math.max(maxY, b[3]);
+    }
+  }
+  if (!isFinite(minX)) return null;
+  return { minX, minY, maxX, maxY };
+}
+
+function centerGroupToOrigin(groupKey) {
+  const b = getGroupBBox(groupKey);
+  if (!b) return;
+  const cx = 0.5 * (b.minX + b.maxX);
+  const cy = 0.5 * (b.minY + b.maxY);
+  applyGroupDelta(groupKey, -cx, -cy);
+  fitView();
+}
+
+function resetGroupShift(groupKey) {
+  let sx = 0, sy = 0;
+  for (const L of overlayLayers) {
+    if (getGroupKey(L) === groupKey) {
+      sx = L.shiftX || 0; sy = L.shiftY || 0; break;
+    }
+  }
+  applyGroupDelta(groupKey, -sx, -sy);
+  fitView();
+}
+
+function promptGroupMove(groupKey) {
+  const b = getGroupBBox(groupKey);
+  const curCx = b ? (0.5 * (b.minX + b.maxX)).toFixed(3) : "0";
+  const curCy = b ? (0.5 * (b.minY + b.maxY)).toFixed(3) : "0";
+  const input = prompt(
+    `DB 파일 개별 좌표 이동 (현재 센터: ${curCx}, ${curCy} µm)\n\n` +
+    `• 상대 이동(dX, dY): 예) 100, -50\n` +
+    `• 센터를 특정 좌표로 이동: 예) c:0, 0  또는  c:500, 300`,
+    "0, 0"
+  );
+  if (!input) return;
+  const trimmed = input.trim();
+  const isCenterTarget = trimmed.toLowerCase().startsWith("c:");
+  const coordsStr = isCenterTarget ? trimmed.slice(2) : trimmed;
+  const parts = coordsStr.split(/[,\s]+/).filter(Boolean);
+  if (parts.length < 2) { alert("X, Y 두 개의 숫자를 입력하세요. 예: 100, -50"); return; }
+  const vx = parseFloat(parts[0]), vy = parseFloat(parts[1]);
+  if (!isFinite(vx) || !isFinite(vy)) { alert("유효한 숫자를 입력하세요."); return; }
+
+  if (isCenterTarget && b) {
+    const cx = 0.5 * (b.minX + b.maxX), cy = 0.5 * (b.minY + b.maxY);
+    applyGroupDelta(groupKey, vx - cx, vy - cy);
+  } else {
+    applyGroupDelta(groupKey, vx, vy);
+  }
+  fitView();
+}
+
 function toggleGroupVisible(groupKey, checked) {
   for (const L of overlayLayers) {
-    const k = `${L.source_format || 'mebes'}::${L.source_file || L.name}`;
-    if (k === groupKey) L.visible = checked;
+    if (getGroupKey(L) === groupKey) L.visible = checked;
   }
   renderLayerSidebar();
   recalcDensity();
@@ -945,7 +1035,7 @@ function toggleGroupVisible(groupKey, checked) {
 }
 
 function removeGroupLayers(groupKey) {
-  overlayLayers = overlayLayers.filter(L => `${L.source_format || 'mebes'}::${L.source_file || L.name}` !== groupKey);
+  overlayLayers = overlayLayers.filter(L => getGroupKey(L) !== groupKey);
   renderLayerSidebar();
   recalcDensity();
   renderCanvas();
@@ -992,9 +1082,11 @@ function renderLayerSidebar() {
     const allVis = g.items.every(it => it.L.visible);
     const collapsed = !!collapsedGroups[g.key];
     const encKey = esc(g.key);
+    const firstL = g.items[0].L;
+    const sx = firstL.shiftX || 0, sy = firstL.shiftY || 0;
+    const shifted = (Math.abs(sx) > 1e-6 || Math.abs(sy) > 1e-6);
 
     const itemsHtml = collapsed ? "" : g.items.map(({ L, idx }) => {
-      // Prominent Layer Number badge (L1:0, L2:0, etc.)
       const layerBadge = (g.fmt === "gds" || g.fmt === "oasis")
         ? `L${L.layer}:${L.datatype}`
         : (g.fmt === "job" ? `#${L.layer}` : `L${L.layer}:${L.datatype}`);
@@ -1028,6 +1120,14 @@ function renderLayerSidebar() {
             <span class="muted" style="font-size:10.5px;flex-shrink:0;">(${g.items.length})</span>
           </div>
           <button class="danger small" style="padding:1px 6px;" title="그룹 삭제" onclick="removeGroupLayers('${encKey}')">×</button>
+        </div>
+        <div class="row" style="gap:4px;padding-left:4px;justify-content:space-between;">
+          <div class="row" style="gap:4px;">
+            <button class="small" style="padding:2px 6px;font-size:10.5px;" title="이 DB 파일의 중심을 원점 (0,0)으로 이동" onclick="centerGroupToOrigin('${encKey}')">🎯 센터→(0,0)</button>
+            <button class="small" style="padding:2px 6px;font-size:10.5px;" title="이 DB 파일만 임의 좌표(dX,dY 또는 c:X,Y)로 이동" onclick="promptGroupMove('${encKey}')">⇄ 이동</button>
+            ${shifted ? `<button class="small" style="padding:2px 6px;font-size:10.5px;" title="오프셋 원복" onclick="resetGroupShift('${encKey}')">↺ 원복</button>` : ''}
+          </div>
+          ${shifted ? `<span style="font-size:10px;font-family:monospace;color:var(--accent);">Δ(${sx.toFixed(1)},${sy.toFixed(1)})</span>` : ''}
         </div>
         ${itemsHtml}
       </div>`;
@@ -1208,9 +1308,10 @@ function projectPointToLine(px, py, edge) {
 function formatDistLabel(p1, p2, prefix) {
   const dx = p2.x - p1.x, dy = p2.y - p1.y;
   const d = Math.hypot(dx, dy);
+  const cx = 0.5 * (p1.x + p2.x), cy = 0.5 * (p1.y + p2.y);
   const deg = (Math.atan2(dy, dx) * 180 / Math.PI);
   const dStr = d < 1.0 ? `${(d * 1000).toFixed(1)} nm` : `${d.toFixed(4)} µm`;
-  return `${prefix}D=${dStr} (ΔX=${Math.abs(dx).toFixed(3)}, ΔY=${Math.abs(dy).toFixed(3)} µm, ${deg.toFixed(1)}°)`;
+  return `${prefix}D=${dStr} (ΔX=${Math.abs(dx).toFixed(3)}, ΔY=${Math.abs(dy).toFixed(3)}, ${deg.toFixed(1)}°) C=(${cx.toFixed(3)}, ${cy.toFixed(3)})`;
 }
 
 function renderMeasurementsList() {
@@ -1244,6 +1345,7 @@ function hexToRgba(hex, alpha) {
 function drawRulerOverlay(p1, p2, label, isPreview) {
   const [x1, y1] = worldToScreen(p1.x, p1.y);
   const [x2, y2] = worldToScreen(p2.x, p2.y);
+  const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2);
   ctx.save();
   ctx.strokeStyle = isPreview ? "#fde047" : "#facc15";
   ctx.lineWidth = 1.8;
@@ -1266,16 +1368,24 @@ function drawRulerOverlay(p1, p2, label, isPreview) {
   ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(x2, y2, 3.5, 0, Math.PI * 2); ctx.fill();
 
+  // Center point crosshair (+)
+  ctx.strokeStyle = "#38bdf8";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(mx - 5, my); ctx.lineTo(mx + 5, my);
+  ctx.moveTo(mx, my - 5); ctx.lineTo(mx, my + 5);
+  ctx.stroke();
+
   // Label pill
-  const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2) - 10;
+  const ly = my - 12;
   ctx.font = "11.5px monospace";
   const tw = ctx.measureText(label).width;
-  ctx.fillStyle = "rgba(15,23,42,0.88)";
-  ctx.fillRect(mx - tw * 0.5 - 5, my - 12, tw + 10, 17);
+  ctx.fillStyle = "rgba(15,23,42,0.90)";
+  ctx.fillRect(mx - tw * 0.5 - 5, ly - 12, tw + 10, 17);
   ctx.strokeStyle = "#facc15";
-  ctx.strokeRect(mx - tw * 0.5 - 5, my - 12, tw + 10, 17);
+  ctx.strokeRect(mx - tw * 0.5 - 5, ly - 12, tw + 10, 17);
   ctx.fillStyle = "#fef08a";
-  ctx.fillText(label, mx - tw * 0.5, my);
+  ctx.fillText(label, mx - tw * 0.5, ly);
   ctx.restore();
 }
 
@@ -1711,12 +1821,16 @@ async function executeExportOas() {
   if (!target.length) { alert("선택된 레이어가 없습니다."); return; }
 
   const ids = target.map(L => L.id).join(",");
+  const shifts = target
+    .filter(L => Math.abs(L.shiftX || 0) > 1e-9 || Math.abs(L.shiftY || 0) > 1e-9)
+    .map(L => `${L.id}:${L.shiftX || 0}:${L.shiftY || 0}`)
+    .join(",");
   let fname = document.getElementById("oasFileName").value.trim() || "merged_layout.oas";
   if (!fname.toLowerCase().endsWith(".oas")) fname += ".oas";
   const cell = document.getElementById("oasCellName").value.trim() || "TOP";
   const savePath = document.getElementById("oasSavePath").value.trim();
 
-  const url = `/api/export-oas?ids=${encodeURIComponent(ids)}&name=${encodeURIComponent(fname)}&cell=${encodeURIComponent(cell)}&save_path=${encodeURIComponent(savePath)}`;
+  const url = `/api/export-oas?ids=${encodeURIComponent(ids)}&shifts=${encodeURIComponent(shifts)}&name=${encodeURIComponent(fname)}&cell=${encodeURIComponent(cell)}&save_path=${encodeURIComponent(savePath)}`;
   const resp = await fetch(url, { method: "POST" });
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ error: "Export failed" }));

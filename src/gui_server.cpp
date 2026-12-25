@@ -963,7 +963,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     send_response(client, 200, "OK", "application/json", session_layers_to_json(added));
                 }
             } else if (req.method == "POST" && req.path == "/api/export-oas") {
-                // Query: ids=0,1,2 & name=output.oas & cell=TOP & save_path=(optional local path)
+                // Query: ids=0,1,2 & name=output.oas & cell=TOP & save_path=(optional) & shifts=id:dx:dy,...
                 std::string ids_str = get_query_param(req.query, "ids");
                 std::string out_name = sanitize_filename(get_query_param(req.query, "name"));
                 if (out_name.empty() || out_name == "uploaded.gds") out_name = "exported.oas";
@@ -971,6 +971,26 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 std::string cell_name = get_query_param(req.query, "cell");
                 if (cell_name.empty()) cell_name = "TOP";
                 std::string save_path = get_query_param(req.query, "save_path");
+
+                // Parse optional per-layer shifts in micrometers: "id:dx:dy,id2:dx2:dy2"
+                std::unordered_map<size_t, std::pair<double, double>> shift_map;
+                std::string shifts_str = get_query_param(req.query, "shifts");
+                if (!shifts_str.empty()) {
+                    std::istringstream sss(shifts_str);
+                    std::string item;
+                    while (std::getline(sss, item, ',')) {
+                        auto c1 = item.find(':');
+                        if (c1 == std::string::npos) continue;
+                        auto c2 = item.find(':', c1 + 1);
+                        if (c2 == std::string::npos) continue;
+                        try {
+                            size_t lid = static_cast<size_t>(std::stoull(item.substr(0, c1)));
+                            double dx = std::stod(item.substr(c1 + 1, c2 - c1 - 1));
+                            double dy = std::stod(item.substr(c2 + 1));
+                            shift_map[lid] = {dx, dy};
+                        } catch (...) {}
+                    }
+                }
 
                 OasisDocument oas;
                 oas.top_cell = cell_name;
@@ -984,10 +1004,22 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     size_t lid = static_cast<size_t>(std::stoull(tok));
                     if (lid >= session_layers.size()) continue;
                     const auto& L = session_layers[lid];
+                    double dx = 0.0, dy = 0.0;
+                    auto sit = shift_map.find(lid);
+                    if (sit != shift_map.end()) {
+                        dx = sit->second.first;
+                        dy = sit->second.second;
+                    }
                     int16_t use_layer = (L.layer > 0) ? L.layer : fallback_layer++;
                     for (auto p : L.polygons_um) {
                         p.layer = use_layer;
                         p.datatype = L.datatype;
+                        if (dx != 0.0 || dy != 0.0) {
+                            for (auto& v : p.vertices) {
+                                v.x += dx;
+                                v.y += dy;
+                            }
+                        }
                         oas.polygons.push_back(std::move(p));
                     }
                 }

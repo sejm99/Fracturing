@@ -167,8 +167,10 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   <div class="nav-tabs">
     <button id="navConvert" class="nav-tab active" onclick="switchMainView('convert')">GDS → MEBES 변환</button>
     <button id="navViewer" class="nav-tab" onclick="switchMainView('viewer')">멀티 포맷 CAD 뷰어</button>
+    <button id="navManual" class="nav-tab" onclick="switchMainView('manual')">📖 사용 매뉴얼</button>
   </div>
   <div class="row">
+    <span class="muted" style="font-size:11.5px;">DBH 서정민 · sejm21@gmail.com</span>
     <button class="danger small" onclick="shutdownServer()">종료</button>
   </div>
 </header>
@@ -412,6 +414,103 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
       </aside>
     </div>
   </div>
+
+  <!-- ==================== VIEW 3: BUILT-IN MANUAL ==================== -->
+  <div id="viewManual" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
+    <section class="card" style="border-color:rgba(56,189,248,0.4);background:linear-gradient(135deg,#1e293b,#132238);">
+      <div class="card-title" style="margin-bottom:8px;">
+        <span style="font-size:18px;">📖 GDS2MEBES Studio 사용 매뉴얼</span>
+        <span class="badge">v1.0 · Cross-Platform (Windows / Linux / macOS)</span>
+      </div>
+      <div class="row" style="gap:20px;font-size:13.5px;margin-top:6px;">
+        <div><b>만든이 (Author):</b> DBH 서정민</div>
+        <div><b>문의 / 이메일:</b> <a href="mailto:sejm21@gmail.com" style="color:var(--accent);text-decoration:none;">sejm21@gmail.com</a></div>
+      </div>
+      <div class="muted" style="margin-top:8px;">
+        GDSII 레이아웃을 MEBES (Mode 4 / Mode 5) 포맷으로 Fracturing하고, GDS / OASIS / MEBES / Job Deck을 한 화면에서 오버랩·측정·덴시티 분석·OASIS 저장할 수 있는 올인원 마스크 데이터 준비(MDP) 툴입니다.
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span>1. GDS → MEBES 일괄 변환 (Batch 모드)</span></div>
+      <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
+        <li><b>1단계 — GDS 불러오기:</b> <code>.gds</code> 파일을 드래그 앤 드롭하거나 로컬 경로를 입력해 스캔하면 Top Cell과 모든 <code>Layer:Datatype</code> 목록이 자동으로 표에 채워집니다.</li>
+        <li><b>2단계 — MEBES 12.2 파일명 및 옵션 설정:</b>
+          MEBES 표준 파일명 규칙인 <b>이름 최대 12자 + 확장자 2자</b>(예: <code>MASK_M1_L01.01</code>)를 실시간으로 검증하며, <b>"12.2 이름 자동 맞춤"</b> 버튼으로 한 번에 맞출 수 있습니다.
+          단일 레이어(<code>1:0</code>), 다중 레이어 병합(<code>1:0+2:0</code>), 전체 데이터타입(<code>10:*</code>)을 모두 지원합니다.
+        </li>
+        <li><b>Batch 텍스트(<code>batch.txt</code>):</b> <b>"Batch 텍스트"</b> 탭에서 메모장/엑셀처럼 여러 레이어 작업을 텍스트로 편집·저장·불러오기할 수 있습니다.</li>
+        <li><b>3단계 — 일괄 실행:</b> <b>"일괄 Fracturing 실행"</b>을 누르면 지정된 출력 폴더에 모든 MEBES 파일과 <code>mask_job.jb</code>(Job Deck)가 자동 생성됩니다.</li>
+      </ol>
+      <pre style="margin-top:10px;"># batch.txt 작성 예시
+input = design.gds
+output_dir = ./mebes_out
+top = TOP_CELL
+mode = 5
+au = 0.001
+stripe = 1024
+
+# 레이어[:DT], 출력파일명(12.2) [, 패턴이름] [, Mode] [, AU] [, Stripe]
+1:0,       MASK_M1_L01.01,  MASK_M1_L01
+2:0,       MASK_V1_L02.02,  MASK_V1_L02
+1:0+2:0,   MASK_M1V1.03,    MASK_M1V1</pre>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span>2. 멀티 포맷 오버랩 CAD 뷰어</span></div>
+      <ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
+        <li><b>지원 포맷:</b> <code>GDSII (.gds)</code>, <code>OASIS (.oas)</code>, <code>MEBES (.00 / .01)</code>, <code>Job Deck (.jb / .job)</code></li>
+        <li><b>오버랩 비교:</b> <b>"+ 파일 오버랩 추가"</b> 버튼이나 캔버스 드래그 앤 드롭으로 여러 파일을 동시에 열어 같은 µm 좌표계 위에서 겹쳐 비교할 수 있습니다. (예: 원본 GDS 위에 Fracturing된 MEBES를 겹쳐서 검증)</li>
+        <li><b>레이어 제어:</b> 우측 레이어 목록에서 체크박스(ON/OFF), 색상 변경, 투명도 조절, 개별 삭제가 가능합니다.</li>
+        <li><b>시각화 옵션:</b> 도형 외곽선, 채우기, MEBES 타입별 색상(🟦 Rectangle / 🟩 Parallelogram / 🟧 Trapezoid), Stripe 경계선, 원점/마스크 플레이트 표시를 토글할 수 있습니다.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span>3. 측정 도구 및 조작법</span></div>
+      <table>
+        <thead><tr><th style="width:150px;">도구</th><th>사용 방법 및 기능</th></tr></thead>
+        <tbody>
+          <tr><td><b>🖐 이동 / 휠 줌</b></td><td>마우스 드래그로 화면 이동, 마우스 휠로 커서 위치 중심 확대/축소, <b>전체 맞춤</b>으로 전체 영역 보기</td></tr>
+          <tr><td><b>🔍 박스줌</b></td><td>확대하고 싶은 영역을 사각형으로 드래그하여 정밀 확대</td></tr>
+          <tr><td><b>📏 자유 줄자</b></td><td>두 점을 클릭해 유클리드 거리(<code>D</code>), <code>ΔX</code>, <code>ΔY</code>, 각도 측정 (1 µm 미만은 nm 단위 자동 표시)</td></tr>
+          <tr><td><b>📐 45° 측정</b></td><td>시작점 클릭 후 0° / 45° / 90° / 135° 방향으로 자동 스냅하여 대각선 및 직교 거리 측정</td></tr>
+          <tr><td><b>🎯 코너↔코너</b></td><td>도형 꼭짓점에 커서를 대면 노란 마커로 자동 스냅 → 코너 간 정밀 거리 측정</td></tr>
+          <tr><td><b>↔ 엣지↔엣지</b></td><td>첫 번째 엣지 클릭 → 두 번째 엣지 클릭(초록 하이라이트) → 두 변 사이 수직 거리(CD / Space) 측정</td></tr>
+          <tr><td><b>∠ 각도 측정</b></td><td>첫 번째 점 → 꼭짓점(중심) → 세 번째 점 순서로 3점 클릭 → 끼인각 및 보각(°) 측정</td></tr>
+          <tr><td><b>ESC 키</b></td><td>진행 중인 측정 또는 박스 줌 즉시 취소</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span>4. 칩 면적 · 덴시티 리포트(.txt) 및 OASIS(.oas) 저장</span></div>
+      <ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
+        <li><b>칩 면적 &amp; 덴시티:</b> 활성 레이어 기준으로 Chip Size, Chip Area(µm²/mm²), Pattern Area, Global Density(%)를 자동 계산하며, <b>덴시티 히트맵</b> 체크 시 8×8 / 16×16 / 32×32 로컬 덴시티를 색상으로 표시합니다.</li>
+        <li><b>덴시티 텍스트 리포트 출력:</b> 우측 패널의 <b>"리포트 (.txt)"</b> 버튼을 클릭하면 전체 요약, 레이어별 면적/밀도, Min/Max/Avg/StdDev 및 타일 매트릭스가 담긴 <code>density_report.txt</code>를 다운로드합니다.</li>
+        <li><b>다른 이름으로 저장 (<code>.oas</code>):</b> 뷰어 상단의 <b>"다른 이름으로 저장 (.oas)"</b> 버튼을 누르면 현재 뷰어에 열린 GDS / MEBES / Job Deck / OASIS 레이어들을 표준 SEMI P39 <code>.oas</code> 파일로 다운로드하거나 로컬 PC 경로에 직접 저장할 수 있습니다.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span>5. CLI (터미널 / 배치 자동화) 명령어 요약</span></div>
+      <pre># GUI &amp; CAD 뷰어 실행 (Windows에서는 gds2mebes.exe 더블클릭)
+gds2mebes
+
+# GDS 스캔 및 12.2 규칙 batch.txt 자동 생성
+gds2mebes --scan design.gds --gen-batch batch.txt
+
+# Batch 일괄 Fracturing 실행
+gds2mebes --batch batch.txt
+
+# MEBES 또는 Job Deck을 바로 뷰어로 열기
+gds2mebes --view ./mebes_out/MASK_M1_L01.01
+gds2mebes --view-job ./mebes_out/mask_job.jb
+
+# 덴시티 텍스트 리포트 CLI 출력 (GDS / OASIS / MEBES 지원)
+gds2mebes --density design.gds --density-out density_report.txt --grid 16</pre>
+    </section>
+  </div>
 </main>
 
 <!-- Save As OASIS (.oas) Modal -->
@@ -481,12 +580,13 @@ function formatMebes12_2(raw, idx) {
 }
 
 function switchMainView(v) {
-  const isConv = (v === "convert");
-  document.getElementById("viewConvert").classList.toggle("hidden", !isConv);
-  document.getElementById("viewViewer").classList.toggle("hidden", isConv);
-  document.getElementById("navConvert").classList.toggle("active", isConv);
-  document.getElementById("navViewer").classList.toggle("active", !isConv);
-  if (!isConv) { resizeCanvas(); renderCanvas(); }
+  document.getElementById("viewConvert").classList.toggle("hidden", v !== "convert");
+  document.getElementById("viewViewer").classList.toggle("hidden", v !== "viewer");
+  document.getElementById("viewManual").classList.toggle("hidden", v !== "manual");
+  document.getElementById("navConvert").classList.toggle("active", v === "convert");
+  document.getElementById("navViewer").classList.toggle("active", v === "viewer");
+  document.getElementById("navManual").classList.toggle("active", v === "manual");
+  if (v === "viewer") { resizeCanvas(); renderCanvas(); }
 }
 
 function renderJobs() {

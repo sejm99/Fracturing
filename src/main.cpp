@@ -20,7 +20,8 @@ namespace {
 
 void print_usage(const char* prog) {
     std::cout
-        << "gds2mebes - GDSII to MEBES (Mode 4/5) Fracturing Tool (CLI + Batch + GUI)\n\n"
+        << "gds2mebes - GDSII to MEBES (Mode 4/5) Fracturing & Multi-Format CAD Viewer\n"
+        << "Author: DBH 서정민 (sejm21@gmail.com)\n\n"
         << "Usage:\n"
         << "  GUI Mode    : " << prog << " [--gui] [--port 8765] [--no-browser]\n"
         << "                (Launching with no arguments automatically opens the GUI!)\n"

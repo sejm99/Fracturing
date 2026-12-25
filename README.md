@@ -45,4 +45,12 @@ ctest --test-dir build -C Release --output-on-failure
 # Batch 텍스트 일괄 변환
 ./build/gds2mebes --scan design.gds --gen-batch batch.txt
 ./build/gds2mebes --batch batch.txt
+
+# 칩 면적 & 패턴 덴시티 텍스트 리포트 출력
+./build/gds2mebes --density design.gds --density-out density_report.txt --grid 16
 ```
+
+## 만든이 (Author)
+
+- **DBH 서정민** (`sejm21@gmail.com`)
+

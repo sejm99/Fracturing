@@ -1,6 +1,7 @@
 #include "fracturing/gui_server.hpp"
 
 #include "fracturing/batch_runner.hpp"
+#include "fracturing/density.hpp"
 #include "fracturing/gds_flattener.hpp"
 #include "fracturing/gds_reader.hpp"
 #include "fracturing/job_deck.hpp"
@@ -767,6 +768,36 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     send_response(client, 200, "OK", "application/octet-stream", bytes,
                                   "Content-Disposition: attachment; filename=\"" + out_name + "\"\r\n");
                 }
+            } else if (req.method == "POST" && req.path == "/api/export-density") {
+                std::string ids_str = get_query_param(req.query, "ids");
+                int grid_n = 16;
+                std::string grid_s = get_query_param(req.query, "grid");
+                if (!grid_s.empty()) grid_n = std::stoi(grid_s);
+                std::string out_name = sanitize_filename(get_query_param(req.query, "name"));
+                if (out_name.empty() || out_name == "uploaded.gds") out_name = "density_report.txt";
+
+                std::vector<Polygon> combined;
+                std::string src_label;
+                std::istringstream iss(ids_str);
+                std::string tok;
+                while (std::getline(iss, tok, ',')) {
+                    if (tok.empty()) continue;
+                    size_t lid = static_cast<size_t>(std::stoull(tok));
+                    if (lid >= session_layers.size()) continue;
+                    const auto& L = session_layers[lid];
+                    if (!src_label.empty()) src_label += ", ";
+                    src_label += L.name;
+                    for (auto p : L.polygons_um) {
+                        p.layer = L.layer;
+                        p.datatype = L.datatype;
+                        combined.push_back(std::move(p));
+                    }
+                }
+                auto rep = DensityAnalyzer::analyze(src_label.empty() ? "Overlay" : src_label,
+                                                    combined, grid_n);
+                std::string txt = DensityAnalyzer::format_text_report(rep);
+                send_response(client, 200, "OK", "text/plain; charset=utf-8", txt,
+                              "Content-Disposition: attachment; filename=\"" + out_name + "\"\r\n");
             } else if (req.method == "GET" && req.path == "/api/download") {
                 size_t id = static_cast<size_t>(std::stoull(get_query_param(req.query, "id")));
                 if (id >= download_files.size()) {

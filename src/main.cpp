@@ -1,9 +1,16 @@
 #include "fracturing/batch_runner.hpp"
+#include "fracturing/density.hpp"
+#include "fracturing/gds_flattener.hpp"
+#include "fracturing/gds_reader.hpp"
 #include "fracturing/gui_server.hpp"
 #include "fracturing/mebes_reader.hpp"
+#include "fracturing/oasis_io.hpp"
 #include "fracturing/pipeline.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -18,6 +25,8 @@ void print_usage(const char* prog) {
         << "  GUI Mode    : " << prog << " [--gui] [--port 8765] [--no-browser]\n"
         << "                (Launching with no arguments automatically opens the GUI!)\n"
         << "  MEBES Viewer: " << prog << " --view <file.00> [--port 8765]\n"
+        << "  Job Viewer  : " << prog << " --view-job <deck.jb> [--port 8765]\n"
+        << "  Density Rpt : " << prog << " --density <file.gds|.oas|.00> [--density-out rpt.txt] [--grid 16]\n"
         << "  Batch Mode  : " << prog << " --batch <batch.txt> [-i <override.gds>] [--out-dir <dir>]\n"
         << "  Scan GDS    : " << prog << " --scan <input.gds> [--gen-batch <batch.txt>]\n"
         << "  Single Mode : " << prog << " -i <input.gds> -o <MASK_L01.00> [options]\n"
@@ -161,6 +170,56 @@ int run_batch(const std::string& batch_path,
     return (ok_count == results.size()) ? 0 : 1;
 }
 
+int run_density_cli(const std::string& file_path, const std::string& out_txt_path, int grid_n) {
+    std::string ext = std::filesystem::path(file_path).extension().string();
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+    std::vector<fracturing::Polygon> polys;
+    if (ext == ".gds" || ext == ".gds2" || ext == ".gdsii") {
+        auto lib = fracturing::GdsReader::read_file(file_path);
+        double dbu_um = lib.dbu_in_meters > 0.0 ? lib.dbu_in_meters * 1e6 : 0.001;
+        fracturing::FlattenOptions fo;
+        fo.coordinate_scale = dbu_um;
+        polys = fracturing::GdsFlattener::flatten(lib, fo);
+    } else if (ext == ".oas" || ext == ".oasis") {
+        auto doc = fracturing::OasisIO::read_file(file_path);
+        polys = std::move(doc.polygons);
+    } else {
+        auto doc = fracturing::MebesReader::read_file(file_path);
+        double au = doc.header.address_unit_um() > 0.0 ? doc.header.address_unit_um() : 0.001;
+        double ox = static_cast<double>(doc.header.origin_x) * au;
+        double oy = static_cast<double>(doc.header.origin_y) * au;
+        for (const auto& s : doc.stripes) {
+            double sy = static_cast<double>(s.y_origin) * au;
+            for (const auto& f : s.figures) {
+                fracturing::Polygon p;
+                p.layer = 1;
+                p.datatype = 0;
+                p.vertices = {
+                    {ox + static_cast<double>(f.x_bl) * au, oy + sy + static_cast<double>(f.y_bot) * au},
+                    {ox + static_cast<double>(f.x_br) * au, oy + sy + static_cast<double>(f.y_bot) * au},
+                    {ox + static_cast<double>(f.x_tr) * au, oy + sy + static_cast<double>(f.y_top) * au},
+                    {ox + static_cast<double>(f.x_tl) * au, oy + sy + static_cast<double>(f.y_top) * au}
+                };
+                polys.push_back(std::move(p));
+            }
+        }
+    }
+
+    auto rep = fracturing::DensityAnalyzer::analyze(file_path, polys, grid_n);
+    std::string txt = fracturing::DensityAnalyzer::format_text_report(rep);
+
+    if (!out_txt_path.empty()) {
+        std::ofstream ofs(out_txt_path, std::ios::trunc);
+        if (!ofs) throw std::runtime_error("Failed to write density report: " + out_txt_path);
+        ofs << txt;
+        std::cout << "Density report saved to: " << out_txt_path << "\n";
+    } else {
+        std::cout << txt;
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -180,6 +239,9 @@ int main(int argc, char** argv) {
         std::string override_out_dir;
         std::string scan_path;
         std::string gen_batch_path;
+        std::string density_path;
+        std::string density_out_path;
+        int density_grid = 16;
 
         for (int i = 1; i < argc; ++i) {
             std::string arg = argv[i];
@@ -201,6 +263,12 @@ int main(int argc, char** argv) {
             } else if (arg == "--view-job") {
                 gui_opts.initial_job_deck_path = need_value(arg);
                 launch_gui = true;
+            } else if (arg == "--density") {
+                density_path = need_value(arg);
+            } else if (arg == "--density-out") {
+                density_out_path = need_value(arg);
+            } else if (arg == "--grid") {
+                density_grid = std::stoi(need_value(arg));
             } else if (arg == "--port") {
                 gui_opts.port = static_cast<uint16_t>(std::stoul(need_value(arg)));
             } else if (arg == "--no-browser") {
@@ -246,6 +314,9 @@ int main(int argc, char** argv) {
 
         if (launch_gui) {
             return fracturing::GuiServer::run(gui_opts);
+        }
+        if (!density_path.empty()) {
+            return run_density_cli(density_path, density_out_path, density_grid);
         }
         if (!inspect_path.empty()) {
             return run_inspect(inspect_path, dump_figures);

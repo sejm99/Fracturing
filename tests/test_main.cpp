@@ -1,4 +1,5 @@
 #include "fracturing/batch_runner.hpp"
+#include "fracturing/density.hpp"
 #include "fracturing/fracturer.hpp"
 #include "fracturing/gds_flattener.hpp"
 #include "fracturing/gds_reader.hpp"
@@ -409,6 +410,30 @@ void test_oasis_roundtrip() {
     }
 }
 
+void test_density_report() {
+    // 100x100 um chip with two 50x50 um squares (quadrants BL and TR) -> exactly 50% global density
+    Polygon p1;
+    p1.layer = 1; p1.datatype = 0;
+    p1.vertices = {{0, 0}, {50, 0}, {50, 50}, {0, 50}};
+
+    Polygon p2;
+    p2.layer = 2; p2.datatype = 0;
+    p2.vertices = {{50, 50}, {100, 50}, {100, 100}, {50, 100}};
+
+    auto rep = DensityAnalyzer::analyze("test_chip.gds", {p1, p2}, 2);
+    expect_near(rep.chip_area_um2, 10000.0, 1e-6, "Chip area should be 10000 um^2");
+    expect_near(rep.total_pattern_area_um2, 5000.0, 1e-6, "Pattern area should be 5000 um^2");
+    expect_near(rep.global_density_pct, 50.0, 1e-6, "Global density should be 50%");
+    expect_near(rep.local_min_pct, 0.0, 1e-6, "Min local 2x2 density should be 0%");
+    expect_near(rep.local_max_pct, 100.0, 1e-6, "Max local 2x2 density should be 100%");
+
+    std::string txt = DensityAnalyzer::format_text_report(rep);
+    expect_true(txt.find("Global Density   : 50.00 %") != std::string::npos,
+                "Text report should contain Global Density 50.00 %");
+    expect_true(txt.find("Local Density Matrix") != std::string::npos,
+                "Text report should contain Local Density Matrix");
+}
+
 } // namespace
 
 int main() {
@@ -419,6 +444,7 @@ int main() {
     test_batch_and_scanner();
     test_mebes_12_2_and_job_deck();
     test_oasis_roundtrip();
+    test_density_report();
 
     if (g_failures == 0) {
         std::cout << "All tests passed!\n";

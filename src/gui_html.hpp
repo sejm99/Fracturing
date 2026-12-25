@@ -371,7 +371,14 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
         <div class="panel-sec">
           <h3>
             <span>칩 면적 &amp; 패턴 덴시티</span>
-            <button class="small" onclick="recalcDensity()">재계산</button>
+            <div class="row" style="gap:4px;">
+              <select id="densityGridN" style="padding:2px 5px;font-size:11px;" onchange="recalcDensity(); renderCanvas();">
+                <option value="8">8×8</option>
+                <option value="16" selected>16×16</option>
+                <option value="32">32×32</option>
+              </select>
+              <button class="primary small" onclick="exportDensityReportTxt()">리포트 (.txt)</button>
+            </div>
           </h3>
           <div id="densityStats" class="muted">열린 레이어가 없습니다.</div>
         </div>
@@ -872,8 +879,8 @@ function recalcDensity() {
   }
   const globalDensity = chipArea > 0 ? Math.min(100, (patArea / chipArea) * 100.0) : 0;
 
-  // Compute 16x16 local density grid (bbox overlap approximation per shape)
-  const N = 16;
+  // Compute NxN local density grid (bbox overlap approximation per shape)
+  const N = parseInt(document.getElementById("densityGridN").value || "16", 10);
   const cellW = Math.max(1e-9, chipW / N);
   const cellH = Math.max(1e-9, chipH / N);
   const cellArea = cellW * cellH;
@@ -925,6 +932,22 @@ function recalcDensity() {
 function toggleDensityMap() {
   if (document.getElementById("optDensityMap").checked && !densityGrid) recalcDensity();
   renderCanvas();
+}
+
+async function exportDensityReportTxt() {
+  const active = overlayLayers.filter(L => L.visible);
+  if (!active.length) { alert("덴시티를 출력할 활성 레이어가 없습니다."); return; }
+  const ids = active.map(L => L.id).join(",");
+  const gridN = document.getElementById("densityGridN").value || "16";
+  const resp = await fetch(`/api/export-density?ids=${encodeURIComponent(ids)}&grid=${gridN}&name=density_report.txt`, {
+    method: "POST"
+  });
+  if (!resp.ok) { alert("덴시티 리포트 생성 오류"); return; }
+  const blob = await resp.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "density_report.txt";
+  a.click();
 }
 
 // ==================== GEOMETRY SNAPPING FOR MEASUREMENTS ====================

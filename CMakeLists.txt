@@ -19,6 +19,7 @@ add_library(fracturing_lib STATIC
     src/batch_runner.cpp
     src/job_deck.cpp
     src/oasis_io.cpp
+    src/density.cpp
     src/gui_server.cpp
 )
 

@@ -275,6 +275,7 @@ std::string mebes_doc_to_json(const MebesDocument& doc) {
 struct SessionLayer {
     size_t id = 0;
     std::string name;
+    std::string source_file;   // Original filename for grouping in sidebar
     std::string source_format; // "gds", "oasis", "mebes", "job"
     int16_t layer = 0;
     int16_t datatype = 0;
@@ -311,6 +312,7 @@ std::string session_layers_to_json(const std::vector<SessionLayer*>& layers) {
         oss << "{"
             << "\"id\":" << L.id << ","
             << "\"name\":\"" << json_escape(L.name) << "\","
+            << "\"source_file\":\"" << json_escape(L.source_file) << "\","
             << "\"source_format\":\"" << json_escape(L.source_format) << "\","
             << "\"layer\":" << L.layer << ","
             << "\"datatype\":" << L.datatype << ","
@@ -354,7 +356,8 @@ std::vector<SessionLayer*> append_mebes_layers(std::vector<SessionLayer>& store,
                                                int16_t override_layer = 1) {
     SessionLayer L;
     L.id = store.size();
-    L.name = label + " [MEBES]";
+    L.name = label;
+    L.source_file = label;
     L.source_format = "mebes";
     L.layer = override_layer;
     L.datatype = 0;
@@ -405,8 +408,8 @@ std::vector<SessionLayer*> append_polygons_by_layer(std::vector<SessionLayer>& s
     for (auto& [key, plist] : grouped) {
         SessionLayer L;
         L.id = store.size();
-        L.name = label + " L" + std::to_string(key.first) + ":" + std::to_string(key.second) +
-                 " [" + format_tag + "]";
+        L.name = "L" + std::to_string(key.first) + ":" + std::to_string(key.second);
+        L.source_file = label;
         L.source_format = format_tag;
         L.layer = key.first;
         L.datatype = key.second;
@@ -421,13 +424,16 @@ std::vector<SessionLayer*> append_polygons_by_layer(std::vector<SessionLayer>& s
 }
 
 std::vector<SessionLayer*> append_job_deck_layers(std::vector<SessionLayer>& store,
-                                                  const JobDeck& deck) {
+                                                  const JobDeck& deck,
+                                                  const std::string& deck_filename = "") {
     size_t start_idx = store.size();
+    std::string group_name = deck_filename.empty() ? deck.title : deck_filename;
     for (size_t idx = 0; idx < deck.placements.size(); ++idx) {
         const auto& pl = deck.placements[idx];
         SessionLayer L;
         L.id = store.size();
-        L.name = pl.pattern_file + (pl.label.empty() ? "" : (" (" + pl.label + ")")) + " [JOB]";
+        L.name = pl.label.empty() ? pl.pattern_file : (pl.label + " (" + pl.pattern_file + ")");
+        L.source_file = group_name;
         L.source_format = "job";
         L.layer = static_cast<int16_t>(idx + 1);
         L.datatype = 0;
@@ -511,7 +517,7 @@ std::vector<SessionLayer*> load_any_file_to_session(std::vector<SessionLayer>& s
     }
     if (fmt == "job") {
         auto deck = JobDeckParser::parse_file(path);
-        return append_job_deck_layers(store, deck);
+        return append_job_deck_layers(store, deck, display_name);
     }
     auto doc = MebesReader::read_file(path);
     return append_mebes_layers(store, doc, display_name);
@@ -696,7 +702,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 std::vector<SessionLayer*> added;
                 if (fmt == "job" || detect_format_by_name(fname) == "job") {
                     auto deck = JobDeckParser::parse_text(req.body, dir.empty() ? "." : dir);
-                    added = append_job_deck_layers(session_layers, deck);
+                    added = append_job_deck_layers(session_layers, deck, fname);
                 } else {
                     added = load_any_file_to_session(session_layers, dest.string(), fname, fmt);
                 }

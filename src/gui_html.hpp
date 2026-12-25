@@ -330,32 +330,32 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
         <!-- Row 1: Measurement & Zoom Tool Selector -->
         <div class="viewer-toolbar">
           <div class="row" style="gap:5px;">
-            <button id="tool_pan" class="tool-btn active" onclick="setTool('pan')" title="드래그 이동, 휠 확대/축소">🖐 이동</button>
-            <button id="tool_boxzoom" class="tool-btn" onclick="setTool('boxzoom')" title="드래그 영역 정밀 확대">🔍 박스줌</button>
-            <button id="tool_ruler" class="tool-btn" onclick="setTool('ruler')" title="두 점 자유 거리 측정">📏 줄자</button>
-            <button id="tool_ruler45" class="tool-btn" onclick="setTool('ruler45')" title="0°/45°/90°/135° 방향 스냅 측정">📐 45°측정</button>
-            <button id="tool_corner" class="tool-btn" onclick="setTool('corner')" title="도형 꼭짓점 자동 스냅 코너-투-코너">🎯 코너↔코너</button>
-            <button id="tool_edge" class="tool-btn" onclick="setTool('edge')" title="도형 변 자동 스냅 엣지-투-엣지 수직거리">↔ 엣지↔엣지</button>
-            <button id="tool_angle" class="tool-btn" onclick="setTool('angle')" title="3점 클릭 각도 측정">∠ 각도</button>
+            <button id="tool_boxzoom" class="tool-btn active" onclick="setTool('boxzoom')" title="왼쪽 드래그 위→아래: 확대 / 아래→위: 축소 (단축키 Z)">🔍 줌 [Z]</button>
+            <button id="tool_pan" class="tool-btn" onclick="setTool('pan')" title="드래그 이동 / 우클릭 드래그로도 언제든 이동 (단축키 P)">🖐 이동 [P]</button>
+            <button id="tool_ruler" class="tool-btn" onclick="setTool('ruler')" title="두 점 자유 거리 측정 (단축키 R)">📏 줄자 [R]</button>
+            <button id="tool_ruler45" class="tool-btn" onclick="setTool('ruler45')" title="0°/45°/90°/135° 스냅 측정 (단축키 4)">📐 45° [4]</button>
+            <button id="tool_corner" class="tool-btn" onclick="setTool('corner')" title="도형 꼭짓점 자동 스냅 코너-투-코너 (단축키 C)">🎯 코너 [C]</button>
+            <button id="tool_edge" class="tool-btn" onclick="setTool('edge')" title="도형 변 자동 스냅 엣지-투-엣지 수직거리 (단축키 E)">↔ 엣지 [E]</button>
+            <button id="tool_angle" class="tool-btn" onclick="setTool('angle')" title="3점 클릭 각도 측정 (단축키 A)">∠ 각도 [A]</button>
           </div>
           <div class="row" style="gap:5px;">
-            <button class="small" onclick="zoomBy(1.3)">+</button>
-            <button class="small" onclick="zoomBy(1/1.3)">-</button>
-            <button class="small" onclick="fitView()">전체 맞춤</button>
-            <button class="small" onclick="clearMeasurements()">측정 지우기</button>
+            <button class="small" onclick="zoomBy(1.3)" title="확대 (+)">+</button>
+            <button class="small" onclick="zoomBy(1/1.3)" title="축소 (-)">-</button>
+            <button class="small" onclick="fitView()" title="전체 맞춤 (F)">전체맞춤 [F]</button>
+            <button class="small" onclick="clearMeasurements()" title="측정 지우기 (K)">지우기 [K]</button>
           </div>
         </div>
         <!-- Row 2: Display Overlays -->
         <div class="viewer-toolbar" style="background:#0d1424;padding:5px 10px;">
           <div class="row" style="gap:12px;">
-            <label><input id="optOutline" type="checkbox" checked onchange="renderCanvas()" /> 도형 외곽선</label>
-            <label><input id="optFill" type="checkbox" checked onchange="renderCanvas()" /> 채우기</label>
-            <label><input id="optMebesTypeColor" type="checkbox" onchange="renderCanvas()" /> MEBES 타입색(R/P/T)</label>
-            <label><input id="optStripes" type="checkbox" checked onchange="renderCanvas()" /> Stripe 경계</label>
-            <label><input id="optDensityMap" type="checkbox" onchange="toggleDensityMap()" /> 덴시티 히트맵(16×16)</label>
+            <label><input id="optOutline" type="checkbox" checked onchange="renderCanvas()" /> 외곽선[O]</label>
+            <label><input id="optFill" type="checkbox" checked onchange="renderCanvas()" /> 채우기[I]</label>
+            <label><input id="optMebesTypeColor" type="checkbox" onchange="renderCanvas()" /> MEBES색</label>
+            <label><input id="optStripes" type="checkbox" checked onchange="renderCanvas()" /> Stripe[S]</label>
+            <label><input id="optDensityMap" type="checkbox" onchange="toggleDensityMap()" /> 덴시티맵[D]</label>
             <label><input id="optAxis" type="checkbox" checked onchange="renderCanvas()" /> 원점/플레이트</label>
           </div>
-          <span id="toolHint" class="muted">드래그: 이동 · 휠: 줌 · 파일 드롭: 오버랩 추가</span>
+          <span id="toolHint" class="muted">좌드래그 위→아래: 확대 / 아래→위: 축소 · 우드래그: 이동 · 휠: 줌</span>
         </div>
 
         <canvas id="viewerCanvas"></canvas>
@@ -467,18 +467,19 @@ stripe = 1024
     </section>
 
     <section class="card">
-      <div class="card-title"><span>3. 측정 도구 및 조작법</span></div>
+      <div class="card-title"><span>3. 측정 도구 · 마우스 조작 · 단축키</span></div>
       <table>
-        <thead><tr><th style="width:150px;">도구</th><th>사용 방법 및 기능</th></tr></thead>
+        <thead><tr><th style="width:165px;">도구 / 단축키</th><th>사용 방법 및 기능</th></tr></thead>
         <tbody>
-          <tr><td><b>🖐 이동 / 휠 줌</b></td><td>마우스 드래그로 화면 이동, 마우스 휠로 커서 위치 중심 확대/축소, <b>전체 맞춤</b>으로 전체 영역 보기</td></tr>
-          <tr><td><b>🔍 박스줌</b></td><td>확대하고 싶은 영역을 사각형으로 드래그하여 정밀 확대</td></tr>
-          <tr><td><b>📏 자유 줄자</b></td><td>두 점을 클릭해 유클리드 거리(<code>D</code>), <code>ΔX</code>, <code>ΔY</code>, 각도 측정 (1 µm 미만은 nm 단위 자동 표시)</td></tr>
-          <tr><td><b>📐 45° 측정</b></td><td>시작점 클릭 후 0° / 45° / 90° / 135° 방향으로 자동 스냅하여 대각선 및 직교 거리 측정</td></tr>
-          <tr><td><b>🎯 코너↔코너</b></td><td>도형 꼭짓점에 커서를 대면 노란 마커로 자동 스냅 → 코너 간 정밀 거리 측정</td></tr>
-          <tr><td><b>↔ 엣지↔엣지</b></td><td>첫 번째 엣지 클릭 → 두 번째 엣지 클릭(초록 하이라이트) → 두 변 사이 수직 거리(CD / Space) 측정</td></tr>
-          <tr><td><b>∠ 각도 측정</b></td><td>첫 번째 점 → 꼭짓점(중심) → 세 번째 점 순서로 3점 클릭 → 끼인각 및 보각(°) 측정</td></tr>
-          <tr><td><b>ESC 키</b></td><td>진행 중인 측정 또는 박스 줌 즉시 취소</td></tr>
+          <tr><td><b>🔍 드래그 줌 [Z]</b></td><td><b>왼쪽 마우스 위 → 아래 드래그: 확대(Zoom In)</b> / <b>아래 → 위 드래그: 축소(Zoom Out)</b></td></tr>
+          <tr><td><b>🖐 이동(Pan) [P]</b></td><td><b>오른쪽 마우스 드래그</b> 또는 휠 버튼 드래그, <code>P</code> 모드 좌드래그, 화살표 키(↑↓←→)로 화면 이동</td></tr>
+          <tr><td><b>전체 맞춤 [F] / [+][-]</b></td><td><code>F</code>(또는 <code>Home</code>): 전체 영역 맞춤 · <code>+</code>/<code>-</code> 또는 마우스 휠: 확대/축소</td></tr>
+          <tr><td><b>📏 자유 줄자 [R]</b></td><td>두 점을 클릭해 유클리드 거리(<code>D</code>), <code>ΔX</code>, <code>ΔY</code>, 각도 측정 (1 µm 미만은 nm 자동 표시)</td></tr>
+          <tr><td><b>📐 45° 측정 [4]</b></td><td>시작점 클릭 후 0° / 45° / 90° / 135° 방향으로 자동 스냅하여 대각선 및 직교 거리 측정</td></tr>
+          <tr><td><b>🎯 코너↔코너 [C]</b></td><td>도형 꼭짓점에 커서를 대면 노란 마커로 자동 스냅 → 코너 간 정밀 거리 측정</td></tr>
+          <tr><td><b>↔ 엣지↔엣지 [E]</b></td><td>첫 번째 엣지 클릭 → 두 번째 엣지 클릭(초록 하이라이트) → 두 변 사이 수직 거리(CD / Space) 측정</td></tr>
+          <tr><td><b>∠ 각도 측정 [A]</b></td><td>첫 번째 점 → 꼭짓점(중심) → 세 번째 점 순서로 3점 클릭 → 끼인각 및 보각(°) 측정</td></tr>
+          <tr><td><b>표시 토글 / 초기화</b></td><td><code>D</code>: 덴시티맵 · <code>S</code>: Stripe · <code>O</code>: 외곽선 · <code>I</code>: 채우기 · <code>K</code>: 측정 지우기 · <code>ESC</code>: 취소</td></tr>
         </tbody>
       </table>
     </section>
@@ -806,9 +807,10 @@ async function addResultToViewer(dlId) {
 const canvas = document.getElementById("viewerCanvas");
 const ctx = canvas.getContext("2d");
 
-let overlayLayers = []; // [{ id, name, source_format, color, opacity, visible, bbox_um, pattern_area_um2, shapes, ... }]
+let overlayLayers = []; // [{ id, name, source_file, source_format, layer, datatype, color, opacity, visible, ... }]
+let collapsedGroups = {}; // groupKey -> bool
 let measurements = [];  // [{ type: 'ruler'|'angle', p1, p2, p3?, label }]
-let activeTool = "pan";
+let activeTool = "boxzoom";
 let pendingPts = [];    // Points clicked so far for current measurement
 let snapPreview = null; // { x, y, kind: 'vertex'|'edge', edge?: [x1,y1,x2,y2] }
 let boxZoomStart = null;
@@ -881,8 +883,8 @@ function setTool(t) {
     document.getElementById("tool_" + id).classList.toggle("active", id === t);
   }
   const hints = {
-    pan: "드래그: 이동 · 휠: 줌 · 파일 드롭: 오버랩 추가",
-    boxzoom: "확대할 영역을 마우스로 드래그하세요",
+    boxzoom: "좌드래그 위→아래: 확대 / 아래→위: 축소 · 우드래그: 이동 · 휠: 줌",
+    pan: "좌/우드래그: 이동 · 휠: 줌 · [Z] 줌 모드 · [F] 전체맞춤",
     ruler: "시작점과 끝점을 차례로 클릭하세요 (ESC: 취소)",
     ruler45: "시작점 클릭 후 0°/45°/90°/135° 방향으로 스냅됩니다",
     corner: "도형 꼭짓점에 가까이 대면 자동 스냅됩니다 (2점 클릭)",
@@ -917,6 +919,7 @@ function appendOverlayLayers(newLayers, switchToViewer) {
 
 function clearAllOverlayLayers() {
   overlayLayers = [];
+  collapsedGroups = {};
   densityGrid = null;
   document.getElementById("jobRawPanel").classList.add("hidden");
   renderLayerSidebar();
@@ -931,6 +934,28 @@ function removeOverlayLayer(idx) {
   renderCanvas();
 }
 
+function toggleGroupVisible(groupKey, checked) {
+  for (const L of overlayLayers) {
+    const k = `${L.source_format || 'mebes'}::${L.source_file || L.name}`;
+    if (k === groupKey) L.visible = checked;
+  }
+  renderLayerSidebar();
+  recalcDensity();
+  renderCanvas();
+}
+
+function removeGroupLayers(groupKey) {
+  overlayLayers = overlayLayers.filter(L => `${L.source_format || 'mebes'}::${L.source_file || L.name}` !== groupKey);
+  renderLayerSidebar();
+  recalcDensity();
+  renderCanvas();
+}
+
+function toggleGroupCollapse(groupKey) {
+  collapsedGroups[groupKey] = !collapsedGroups[groupKey];
+  renderLayerSidebar();
+}
+
 function renderLayerSidebar() {
   document.getElementById("layerCountBadge").textContent = overlayLayers.length;
   document.getElementById("statusLayers").textContent = `레이어: ${overlayLayers.length}개`;
@@ -939,23 +964,74 @@ function renderLayerSidebar() {
     list.innerHTML = '<div class="muted">GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.</div>';
     return;
   }
-  list.innerHTML = overlayLayers.map((L, idx) => `
-    <div class="layer-item">
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap;">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;overflow:hidden;">
-          <input type="checkbox" ${L.visible ? 'checked' : ''} onchange="overlayLayers[${idx}].visible=this.checked; recalcDensity(); renderCanvas();" />
-          <input type="color" value="${L.color}" style="width:20px;height:20px;border:none;background:none;padding:0;cursor:pointer;" onchange="overlayLayers[${idx}].color=this.value; renderCanvas();" />
-          <b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(L.name)}">${esc(L.name)}</b>
-        </label>
-        <button class="danger small" onclick="removeOverlayLayer(${idx})">×</button>
-      </div>
-      <div class="row" style="justify-content:space-between;font-size:11px;color:var(--muted);">
-        <span>도형: ${L.total_shapes.toLocaleString()} · 면적: ${L.pattern_area_um2.toFixed(2)} µm²</span>
-        <label style="display:flex;align-items:center;gap:4px;">투명도
-          <input type="range" min="0.1" max="1" step="0.05" value="${L.opacity}" style="width:55px;" onchange="overlayLayers[${idx}].opacity=parseFloat(this.value); renderCanvas();" />
-        </label>
-      </div>
-    </div>`).join("");
+
+  // Group layers by (source_format, source_file)
+  const groups = [];
+  const groupMap = new Map();
+  overlayLayers.forEach((L, idx) => {
+    const fmt = (L.source_format || "mebes").toLowerCase();
+    const sfile = L.source_file || L.name;
+    const key = `${fmt}::${sfile}`;
+    if (!groupMap.has(key)) {
+      const g = { key, fmt, sfile, items: [] };
+      groupMap.set(key, g);
+      groups.push(g);
+    }
+    groupMap.get(key).items.push({ L, idx });
+  });
+
+  const fmtMeta = {
+    gds:   { tag: "GDS",      bg: "rgba(56,189,248,0.18)",  fg: "#38bdf8" },
+    oasis: { tag: "OASIS",    bg: "rgba(167,139,250,0.18)", fg: "#c4b5fd" },
+    mebes: { tag: "MEBES",    bg: "rgba(74,222,128,0.18)",  fg: "#4ade80" },
+    job:   { tag: "JOB DECK", bg: "rgba(251,146,60,0.18)",  fg: "#fb923c" }
+  };
+
+  list.innerHTML = groups.map(g => {
+    const m = fmtMeta[g.fmt] || fmtMeta.mebes;
+    const allVis = g.items.every(it => it.L.visible);
+    const collapsed = !!collapsedGroups[g.key];
+    const encKey = esc(g.key);
+
+    const itemsHtml = collapsed ? "" : g.items.map(({ L, idx }) => {
+      // Prominent Layer Number badge (L1:0, L2:0, etc.)
+      const layerBadge = (g.fmt === "gds" || g.fmt === "oasis")
+        ? `L${L.layer}:${L.datatype}`
+        : (g.fmt === "job" ? `#${L.layer}` : `L${L.layer}:${L.datatype}`);
+      const subLabel = (g.fmt === "gds" || g.fmt === "oasis")
+        ? `${L.total_shapes.toLocaleString()}개 · ${L.pattern_area_um2.toFixed(1)} µm²`
+        : `${esc(L.name)} (${L.total_shapes.toLocaleString()}개)`;
+
+      return `
+        <div class="layer-item" style="margin-left:6px;padding:5px 7px;">
+          <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:5px;">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;overflow:hidden;flex:1;">
+              <input type="checkbox" ${L.visible ? 'checked' : ''} onchange="overlayLayers[${idx}].visible=this.checked; renderLayerSidebar(); recalcDensity(); renderCanvas();" />
+              <input type="color" value="${L.color}" style="width:16px;height:16px;border:none;background:none;padding:0;cursor:pointer;flex-shrink:0;" onchange="overlayLayers[${idx}].color=this.value; renderCanvas();" />
+              <span style="font-family:monospace;font-weight:700;font-size:12px;color:#f8fafc;background:rgba(15,23,42,0.9);border:1px solid var(--border);padding:1px 6px;border-radius:4px;flex-shrink:0;">${layerBadge}</span>
+              <span class="muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(L.name)}">${subLabel}</span>
+            </label>
+            <input type="range" min="0.1" max="1" step="0.05" value="${L.opacity}" title="투명도" style="width:42px;flex-shrink:0;" onchange="overlayLayers[${idx}].opacity=parseFloat(this.value); renderCanvas();" />
+            <button class="danger small" style="padding:1px 6px;" onclick="removeOverlayLayer(${idx})">×</button>
+          </div>
+        </div>`;
+    }).join("");
+
+    return `
+      <div style="border:1px solid var(--border);border-radius:8px;padding:6px;background:rgba(15,23,42,0.45);display:flex;flex-direction:column;gap:5px;">
+        <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:6px;">
+          <div class="row" style="gap:5px;flex-wrap:nowrap;overflow:hidden;flex:1;">
+            <input type="checkbox" ${allVis ? 'checked' : ''} title="그룹 전체 표시/숨김" onchange="toggleGroupVisible('${encKey}', this.checked)" />
+            <button class="small" style="padding:1px 5px;font-size:10px;" onclick="toggleGroupCollapse('${encKey}')">${collapsed ? '▶' : '▼'}</button>
+            <span style="font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;background:${m.bg};color:${m.fg};flex-shrink:0;">${m.tag}</span>
+            <b style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(g.sfile)}">${esc(g.sfile)}</b>
+            <span class="muted" style="font-size:10.5px;flex-shrink:0;">(${g.items.length})</span>
+          </div>
+          <button class="danger small" style="padding:1px 6px;" title="그룹 삭제" onclick="removeGroupLayers('${encKey}')">×</button>
+        </div>
+        ${itemsHtml}
+      </div>`;
+  }).join("");
 }
 
 // ==================== CHIP AREA & PATTERN DENSITY ====================
@@ -1380,18 +1456,26 @@ function renderCanvas() {
     ctx.restore();
   }
 
-  // Box Zoom selection rectangle
+  // Directional Drag Zoom selection rectangle (Top->Bottom: Zoom In, Bottom->Top: Zoom Out)
   if (boxZoomStart && boxZoomCur) {
     ctx.save();
-    ctx.strokeStyle = "#38bdf8";
-    ctx.fillStyle = "rgba(56,189,248,0.18)";
-    ctx.lineWidth = 1.5;
+    const isZoomOut = (boxZoomCur.sy < boxZoomStart.sy);
+    ctx.strokeStyle = isZoomOut ? "#fb923c" : "#38bdf8";
+    ctx.fillStyle = isZoomOut ? "rgba(251,146,60,0.18)" : "rgba(56,189,248,0.18)";
+    ctx.lineWidth = 1.8;
+    if (isZoomOut) ctx.setLineDash([5, 4]);
     const x = Math.min(boxZoomStart.sx, boxZoomCur.sx);
     const y = Math.min(boxZoomStart.sy, boxZoomCur.sy);
     const bw = Math.abs(boxZoomCur.sx - boxZoomStart.sx);
     const bh = Math.abs(boxZoomCur.sy - boxZoomStart.sy);
     ctx.fillRect(x, y, bw, bh);
     ctx.strokeRect(x, y, bw, bh);
+
+    ctx.setLineDash([]);
+    ctx.font = "11.5px sans-serif";
+    const lbl = isZoomOut ? "🔎 축소 (Zoom Out)" : "🔍 확대 (Zoom In)";
+    ctx.fillStyle = isZoomOut ? "#fed7aa" : "#bae6fd";
+    ctx.fillText(lbl, x + 6, Math.max(14, y - 5));
     ctx.restore();
   }
 
@@ -1407,6 +1491,8 @@ function renderCanvas() {
 }
 
 // ==================== CANVAS MOUSE & KEYBOARD EVENTS ====================
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
   const rect = canvas.getBoundingClientRect();
@@ -1418,11 +1504,14 @@ canvas.addEventListener("mousedown", e => {
   const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
   const [wx, wy] = screenToWorld(sx, sy);
 
-  if (e.button === 1 || activeTool === "pan") {
+  // Right-click or Middle-click always pans, or Left-click in Pan mode
+  if (e.button === 1 || e.button === 2 || activeTool === "pan") {
     cam.dragging = true; cam.lastMx = e.clientX; cam.lastMy = e.clientY;
     canvas.style.cursor = "grabbing";
     return;
   }
+  if (e.button !== 0) return;
+
   if (activeTool === "boxzoom") {
     boxZoomStart = { sx, sy, wx, wy };
     boxZoomCur = { sx, sy, wx, wy };
@@ -1477,13 +1566,30 @@ window.addEventListener("mouseup", () => {
     canvas.style.cursor = (activeTool === "pan") ? "grab" : "crosshair";
   }
   if (boxZoomStart && boxZoomCur) {
-    const bw = Math.abs(boxZoomCur.wx - boxZoomStart.wx);
-    const bh = Math.abs(boxZoomCur.wy - boxZoomStart.wy);
-    if (bw > 1e-6 && bh > 1e-6 && Math.abs(boxZoomCur.sx - boxZoomStart.sx) > 8) {
+    const dxPx = Math.abs(boxZoomCur.sx - boxZoomStart.sx);
+    const dyPx = Math.abs(boxZoomCur.sy - boxZoomStart.sy);
+    if (dyPx > 8 || dxPx > 8) {
       const w = canvas.clientWidth, h = canvas.clientHeight;
-      cam.x = 0.5 * (boxZoomStart.wx + boxZoomCur.wx);
-      cam.y = 0.5 * (boxZoomStart.wy + boxZoomCur.wy);
-      cam.scale = Math.min((w * 0.92) / bw, (h * 0.92) / bh);
+      const isZoomOut = (boxZoomCur.sy < boxZoomStart.sy);
+      if (isZoomOut) {
+        // Bottom -> Top drag: Zoom Out proportionally (1.5x to 8x)
+        const ratio = Math.max(dxPx / Math.max(1, w), dyPx / Math.max(1, h));
+        const factor = Math.max(1.5, Math.min(8.0, 1.2 + ratio * 6.0));
+        cam.x = 0.5 * (boxZoomStart.wx + boxZoomCur.wx);
+        cam.y = 0.5 * (boxZoomStart.wy + boxZoomCur.wy);
+        cam.scale = Math.max(1e-6, cam.scale / factor);
+      } else {
+        // Top -> Bottom drag: Zoom In to selected box (or 2x around point if thin vertical drag)
+        const bw = Math.abs(boxZoomCur.wx - boxZoomStart.wx);
+        const bh = Math.abs(boxZoomCur.wy - boxZoomStart.wy);
+        cam.x = 0.5 * (boxZoomStart.wx + boxZoomCur.wx);
+        cam.y = 0.5 * (boxZoomStart.wy + boxZoomCur.wy);
+        if (dxPx > 10 && dyPx > 10 && bw > 1e-9 && bh > 1e-9) {
+          cam.scale = Math.min(1e7, Math.min((w * 0.92) / bw, (h * 0.92) / bh));
+        } else {
+          cam.scale = Math.min(1e7, cam.scale * 2.0);
+        }
+      }
     }
     boxZoomStart = null; boxZoomCur = null;
     renderCanvas();
@@ -1519,8 +1625,46 @@ canvas.addEventListener("mousemove", e => {
     `X: ${wx.toFixed(4)} µm (${Math.round(wx * 1000)} nm), Y: ${wy.toFixed(4)} µm (${Math.round(wy * 1000)} nm)`;
 });
 
+// CAD Keyboard Shortcuts (active when viewer is visible and not typing in an input)
 window.addEventListener("keydown", e => {
-  if (e.key === "Escape") { pendingPts = []; boxZoomStart = null; renderCanvas(); }
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (document.getElementById("viewViewer").classList.contains("hidden")) return;
+
+  const k = e.key.toLowerCase();
+  if (e.key === "Escape") {
+    pendingPts = []; boxZoomStart = null; boxZoomCur = null; snapPreview = null;
+    setTool("boxzoom");
+    return;
+  }
+  if (k === "z") { setTool("boxzoom"); e.preventDefault(); }
+  else if (k === "p" || k === "m") { setTool("pan"); e.preventDefault(); }
+  else if (k === "r") { setTool("ruler"); e.preventDefault(); }
+  else if (k === "4") { setTool("ruler45"); e.preventDefault(); }
+  else if (k === "c") { setTool("corner"); e.preventDefault(); }
+  else if (k === "e") { setTool("edge"); e.preventDefault(); }
+  else if (k === "a") { setTool("angle"); e.preventDefault(); }
+  else if (k === "f" || e.key === "Home") { fitView(); e.preventDefault(); }
+  else if (k === "k" || e.key === "Delete") { clearMeasurements(); e.preventDefault(); }
+  else if (k === "+" || k === "=") { zoomBy(1.3); e.preventDefault(); }
+  else if (k === "-") { zoomBy(1 / 1.3); e.preventDefault(); }
+  else if (k === "d") {
+    const el = document.getElementById("optDensityMap"); el.checked = !el.checked; toggleDensityMap(); e.preventDefault();
+  } else if (k === "s") {
+    const el = document.getElementById("optStripes"); el.checked = !el.checked; renderCanvas(); e.preventDefault();
+  } else if (k === "o") {
+    const el = document.getElementById("optOutline"); el.checked = !el.checked; renderCanvas(); e.preventDefault();
+  } else if (k === "i") {
+    const el = document.getElementById("optFill"); el.checked = !el.checked; renderCanvas(); e.preventDefault();
+  } else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+    const step = (canvas.clientWidth * 0.12) / cam.scale;
+    if (e.key === "ArrowLeft") cam.x -= step;
+    else if (e.key === "ArrowRight") cam.x += step;
+    else if (e.key === "ArrowUp") cam.y += step;
+    else if (e.key === "ArrowDown") cam.y -= step;
+    renderCanvas();
+    e.preventDefault();
+  }
 });
 
 // ==================== OVERLAY FILE UPLOAD & SAVE AS OASIS ====================

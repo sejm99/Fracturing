@@ -81,6 +81,7 @@ void flatten_cell(const GdsLibrary& lib,
         Polygon poly;
         poly.layer = bnd.layer;
         poly.datatype = bnd.datatype;
+        poly.hierarchy_depth = depth;
         poly.vertices.reserve(bnd.points.size());
         for (const auto& p : bnd.points) {
             Point2D tp = xform.apply(static_cast<double>(p.x), static_cast<double>(p.y));
@@ -99,6 +100,7 @@ void flatten_cell(const GdsLibrary& lib,
         Polygon poly;
         poly.layer = box.layer;
         poly.datatype = box.boxtype;
+        poly.hierarchy_depth = depth;
         poly.vertices.reserve(box.points.size());
         for (const auto& p : box.points) {
             Point2D tp = xform.apply(static_cast<double>(p.x), static_cast<double>(p.y));
@@ -114,6 +116,7 @@ void flatten_cell(const GdsLibrary& lib,
         if (!matches_filters(opts.layers, path.layer, path.datatype)) continue;
         Polygon local_poly = GdsFlattener::path_to_polygon(path);
         if (local_poly.vertices.size() < 3) continue;
+        local_poly.hierarchy_depth = depth;
 
         for (auto& v : local_poly.vertices) {
             Point2D tp = xform.apply(v.x, v.y);

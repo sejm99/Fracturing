@@ -75,6 +75,7 @@ struct BBox2I {
 struct Polygon {
     int16_t layer = 0;
     int16_t datatype = 0;
+    int hierarchy_depth = 0;       // 0 = top cell, 1+ = subcell depth
     std::vector<Point2D> vertices; // Open vertex list (last != first)
 
     double signed_area() const;

@@ -442,6 +442,10 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="3" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2"/></svg>
             <span>CD 가이드</span>
           </button>
+          <button onclick="openCellDisplayModal()" title="셀 디스플레이 — 계층 구조(Hierarchy) 탐색 · 셀 내부 진입(Descend) · Top 위치 이동">
+            <svg class="svg-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="5" rx="1"/><rect x="14" y="10" width="7" height="5" rx="1"/><rect x="14" y="17" width="7" height="5" rx="1"/><path d="M6.5 8v11.5H14M6.5 12.5H14"/></svg>
+            <span>셀 디스플레이</span>
+          </button>
           <button class="small" onclick="captureCanvasPng()" title="현재 CAD 캔버스 화면을 PNG 이미지로 저장">
             <svg class="svg-ico" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             <span>PNG</span>
@@ -519,17 +523,17 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
               <svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>
               <span>마커 [M]</span>
             </button>
-            <button id="tool_drawrect" class="tool-btn" onclick="setTool('drawrect')" title="드래그로 사각형 도형 추가 (단축키 B)">
+            <button id="btnLayerEditMode" class="tool-btn" onclick="toggleLayerEditMode()" title="레이어 편집 모드 ON/OFF — ON 시 마우스 도형 수정·사각형/다각형 그리기·일괄 편집 활성화">
+              <svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span id="btnLayerEditModeLabel">레이어 편집 OFF</span>
+            </button>
+            <button id="tool_drawrect" class="tool-btn" disabled style="opacity:0.4;cursor:not-allowed;" onclick="if(layerEditMode) setTool('drawrect')" title="드래그로 사각형(레탱글) 그리기 — 레이어 편집 ON 시 활성화 (단축키 B)">
               <svg class="svg-ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/></svg>
               <span>사각형 [B]</span>
             </button>
-            <button id="tool_drawpoly" class="tool-btn" onclick="setTool('drawpoly')" title="클릭으로 다각형 그리기 — 더블클릭 또는 Enter로 완성 (단축키 N)">
+            <button id="tool_drawpoly" class="tool-btn" disabled style="opacity:0.4;cursor:not-allowed;" onclick="if(layerEditMode) setTool('drawpoly')" title="클릭으로 다각형 그리기 — 레이어 편집 ON 시 활성화 (단축키 N)">
               <svg class="svg-ico" viewBox="0 0 24 24"><polygon points="12 3 21 9 18 20 6 20 3 9"/></svg>
               <span>다각형 [N]</span>
-            </button>
-            <button class="tool-btn" onclick="openLayerEditModal()" title="레이어 Remap · Bias · Tone 반전 · Clip/Crop · Boolean 편집">
-              <svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-              <span>레이어 편집</span>
             </button>
           </div>
           <div class="row" style="gap:4px;">
@@ -552,8 +556,67 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <label><input id="optAxis" type="checkbox" checked onchange="renderCanvas()" /> 원점/플레이트</label>
             <label><input id="optRulers" type="checkbox" checked onchange="renderCanvas()" /> 눈금자</label>
             <label><input id="optCrosshair" type="checkbox" onchange="renderCanvas()" /> 십자선[G]</label>
+            <span style="display:inline-flex;align-items:center;gap:3px;padding-left:6px;border-left:1px solid var(--border);font-size:11px;" title="GDS/OASIS 셀 계층 표시 깊이 조절 (0=Top만+서브셀 박스, All=전체 전개)">
+              <span class="muted">Depth</span>
+              <button class="small" style="padding:0 5px;font-size:11px;" onclick="stepDisplayDepth(-1)">-</button>
+              <select id="optDisplayDepth" style="padding:1px 4px;font-size:11px;" onchange="onDisplayDepthChange()">
+                <option value="all" selected>All</option>
+                <option value="0">0 (Top)</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+              </select>
+              <button class="small" style="padding:0 5px;font-size:11px;" onclick="stepDisplayDepth(1)">+</button>
+            </span>
           </div>
           <span id="toolHint" class="muted">좌드래그 위→아래: 확대 / 아래→위: 축소 · 우드래그: 이동 · 휠: 줌</span>
+        </div>
+        <!-- Row 3: Interactive Layout Editor Bar (shown ONLY when Layer Edit Mode is ON) -->
+        <div id="editQuickBar" class="viewer-toolbar hidden" style="background:rgba(15,23,42,0.96);border-top:1px solid rgba(52,211,153,0.45);padding:5px 8px;gap:8px;">
+          <div class="row" style="gap:5px;align-items:center;flex-wrap:wrap;">
+            <span style="color:#34d399;font-weight:700;font-size:11px;">✏ 편집 ON</span>
+            <button id="eb_inspect" class="small" style="padding:2px 7px;font-size:10.5px;" onclick="setTool('inspect')" title="도형 선택·드래그 이동·변 스트레치·꼭짓점 수정 (Q)">선택/수정 [Q]</button>
+            <span style="width:1px;height:14px;background:var(--border);margin:0 2px;"></span>
+            <label style="display:flex;align-items:center;gap:4px;font-size:11px;">
+              <span class="muted">레이어</span>
+              <select id="editActiveLayer" style="padding:2px 5px;font-size:11px;max-width:165px;"></select>
+            </label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:11px;">
+              <span class="muted">그리드</span>
+              <select id="editGridUm" style="padding:2px 5px;font-size:11px;">
+                <option value="0">Off</option>
+                <option value="0.001">1 nm</option>
+                <option value="0.005">5 nm</option>
+                <option value="0.01" selected>10 nm</option>
+                <option value="0.05">50 nm</option>
+                <option value="0.1">100 nm</option>
+                <option value="0.5">0.5 µm</option>
+                <option value="1">1 µm</option>
+              </select>
+            </label>
+            <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="duplicateSelectedShapeQuick()" title="선택 도형 복제 (Ctrl+D)">복제</button>
+            <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="rotateSelectedShape90()" title="90° 회전">↻ 90°</button>
+            <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="flipSelectedShape('x')" title="좌우 반전">↔</button>
+            <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="flipSelectedShape('y')" title="상하 반전">↕</button>
+            <button class="danger small" style="padding:2px 6px;font-size:10.5px;" onclick="deleteSelectedShape()" title="선택 도형 삭제 (Delete)">삭제</button>
+            <button class="success small" style="padding:2px 7px;font-size:10.5px;" onclick="openAddCellModal()" title="새 Cell 생성 및 Top 아래 배치 (SREF/배열)">+ 새 Cell</button>
+            <button class="primary small" style="padding:2px 7px;font-size:10.5px;" onclick="openLayerEditModal()" title="Remap · Bias · Tone 반전 · Clip/Crop · Boolean">⚙ 일괄연산</button>
+          </div>
+          <span class="muted" style="font-size:10.5px;">도형 드래그=이동 · 꼭짓점(□)=수정 · 변(◇)=스트레치 · 사각형[B]=드래그 그리기</span>
+        </div>
+        <!-- Cell Descend Breadcrumb Banner (shown when viewing inside a subcell) -->
+        <div id="cellViewBanner" class="viewer-toolbar hidden" style="background:rgba(30,58,138,0.45);border-top:1px solid #38bdf8;padding:4px 10px;justify-content:space-between;">
+          <div class="row" style="gap:8px;align-items:center;">
+            <span style="color:#7dd3fc;font-weight:700;font-size:11.5px;">📂 셀 내부 보기</span>
+            <span id="cellViewBreadcrumb" style="font-family:monospace;font-size:11.5px;color:#f8fafc;">TOP</span>
+          </div>
+          <div class="row" style="gap:5px;">
+            <button class="small" style="padding:2px 7px;font-size:10.5px;" onclick="locateCurrentCellInTop()">📍 Top에서 위치 보기</button>
+            <button class="small" style="padding:2px 7px;font-size:10.5px;" onclick="ascendFromCell()">⬆ 상위 셀</button>
+            <button class="primary small" style="padding:2px 7px;font-size:10.5px;" onclick="returnToTopCell()">🏠 Top 복귀</button>
+          </div>
         </div>
 
         <div class="canvas-stage">
@@ -1704,6 +1767,97 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
   </div>
 </div>
 
+<!-- Cell Display Modal (Hierarchy Tree · Descend into Cell · Top-Level Locate) -->
+<div id="cellDisplayModal" class="modal-bg hidden" onclick="if(event.target===this) closeCellDisplayModal()">
+  <div class="modal" style="max-width:700px;max-height:86vh;display:flex;flex-direction:column;gap:8px;">
+    <div class="card-title">
+      <span>셀 디스플레이 (Cell Hierarchy Display · 진입 / Top 위치 이동)</span>
+      <div class="row" style="gap:5px;">
+        <button class="small" onclick="returnToTopCell(); closeCellDisplayModal();">🏠 Top 복귀</button>
+        <button class="small" onclick="closeCellDisplayModal()">닫기</button>
+      </div>
+    </div>
+    <div class="row" style="gap:6px;align-items:center;">
+      <input id="cellDisplaySearch" type="text" placeholder="셀 이름 검색 (예: SRAM, PAD, MARK)..." style="flex:1;padding:5px 8px;font-size:12px;" oninput="renderCellDisplayModalTree()" />
+      <span id="cellDisplaySummary" class="muted" style="font-size:11px;"></span>
+    </div>
+    <div id="cellDisplayModalBody" style="flex:1;min-height:280px;max-height:54vh;overflow-y:auto;background:#090d16;border:1px solid var(--border);border-radius:7px;padding:8px;font-size:12px;"></div>
+    <div class="row" style="justify-content:space-between;font-size:11px;">
+      <span class="muted"><b>📍 위치</b>: Top 레벨에서 셀 위치 하이라이트 &amp; 이동 · <b>🔍 진입</b>: 해당 셀 내부 로컬 도면으로 들어가기</span>
+      <div id="cellInstNav" class="row hidden" style="gap:4px;">
+        <button class="small" onclick="cycleCellInstance(-1)">◀ 이전</button>
+        <span id="cellInstIdxLbl" class="muted" style="font-family:monospace;">1/1</span>
+        <button class="small" onclick="cycleCellInstance(1)">다음 ▶</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add New Cell & Placement Modal -->
+<div id="addCellModal" class="modal-bg hidden" onclick="if(event.target===this) closeAddCellModal()">
+  <div class="modal" style="max-width:480px;">
+    <div class="card-title">
+      <span>+ 새 Cell 추가 및 배치 (SREF / Array)</span>
+      <button class="small" onclick="closeAddCellModal()">닫기</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+      <label class="field">새 Cell 이름
+        <input id="acName" type="text" value="CUSTOM_CELL_1" />
+      </label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <label class="field">생성 방식
+          <select id="acSource" onchange="onAcSourceChange()">
+            <option value="rect" selected>사각형 (W × H µm)</option>
+            <option value="selected">현재 선택된 도형으로 만들기</option>
+          </select>
+        </label>
+        <div class="row" style="gap:5px;">
+          <label class="field" style="flex:1;">Layer
+            <input id="acLayer" type="number" value="1" />
+          </label>
+          <label class="field" style="flex:1;">DT
+            <input id="acDt" type="number" value="0" />
+          </label>
+        </div>
+      </div>
+      <div id="acRectRow" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <label class="field">셀 폭 W (µm)
+          <input id="acW" type="number" step="any" value="10" />
+        </label>
+        <label class="field">셀 높이 H (µm)
+          <input id="acH" type="number" step="any" value="10" />
+        </label>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <label class="field">배치 원점 X (µm)
+          <input id="acX" type="number" step="any" value="0" />
+        </label>
+        <label class="field">배치 원점 Y (µm)
+          <input id="acY" type="number" step="any" value="0" />
+        </label>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;">
+        <label class="field">배열 Cols
+          <input id="acCols" type="number" min="1" max="50" value="1" />
+        </label>
+        <label class="field">배열 Rows
+          <input id="acRows" type="number" min="1" max="50" value="1" />
+        </label>
+        <label class="field">Pitch X (µm)
+          <input id="acPx" type="number" step="any" value="20" />
+        </label>
+        <label class="field">Pitch Y (µm)
+          <input id="acPy" type="number" step="any" value="20" />
+        </label>
+      </div>
+      <div class="row" style="justify-content:flex-end;gap:6px;margin-top:4px;">
+        <button onclick="closeAddCellModal()">취소</button>
+        <button class="success" onclick="executeAddCell()">Cell 생성 및 배치</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Layer Color & Stipple Pattern Popover -->
 <div id="layerStylePopover" class="hidden" style="position:fixed;z-index:2500;width:276px;background:#0f172a;border:1px solid #38bdf8;border-radius:10px;padding:10px;box-shadow:0 14px 36px rgba(0,0,0,0.65);font-size:11.5px;" onclick="event.stopPropagation()">
   <div class="row" style="justify-content:space-between;margin-bottom:8px;">
@@ -2286,7 +2440,47 @@ function zoomBy(factor, cx, cy) {
   renderCanvas();
 }
 
+let layerEditMode = false;
+
+function toggleLayerEditMode(forceState) {
+  layerEditMode = (typeof forceState === "boolean") ? forceState : !layerEditMode;
+  const btn = document.getElementById("btnLayerEditMode");
+  const lbl = document.getElementById("btnLayerEditModeLabel");
+  if (btn) {
+    btn.classList.toggle("active", layerEditMode);
+    btn.style.borderColor = layerEditMode ? "#34d399" : "";
+    btn.style.background = layerEditMode ? "rgba(52,211,153,0.18)" : "";
+    btn.style.color = layerEditMode ? "#6ee7b7" : "";
+  }
+  if (lbl) lbl.textContent = layerEditMode ? "레이어 편집 ON" : "레이어 편집 OFF";
+  for (const did of ["tool_drawrect", "tool_drawpoly"]) {
+    const db = document.getElementById(did);
+    if (db) {
+      db.disabled = !layerEditMode;
+      db.style.opacity = layerEditMode ? "1" : "0.4";
+      db.style.cursor = layerEditMode ? "pointer" : "not-allowed";
+      if (!layerEditMode) db.classList.remove("active");
+    }
+  }
+  const eqb = document.getElementById("editQuickBar");
+  if (eqb) eqb.classList.toggle("hidden", !layerEditMode);
+  if (layerEditMode) {
+    if (typeof syncEditActiveLayerDropdown === "function") syncEditActiveLayerDropdown();
+    setTool("inspect");
+  } else {
+    editDrag = null;
+    editHoverHandle = null;
+    drawRectStart = null; drawRectCur = null; drawPolyPts = [];
+    if (activeTool === "drawrect" || activeTool === "drawpoly") setTool("boxzoom");
+    else {
+      if (typeof renderInspectHud === "function") renderInspectHud();
+      renderCanvas();
+    }
+  }
+}
+
 function setTool(t) {
+  if ((t === "drawrect" || t === "drawpoly") && !layerEditMode) return;
   activeTool = t;
   pendingPts = [];
   snapPreview = null;
@@ -2298,12 +2492,16 @@ function setTool(t) {
     const el = document.getElementById("tool_" + id);
     if (el) el.classList.toggle("active", id === t);
   }
+  const ebIns = document.getElementById("eb_inspect");
+  if (ebIns) ebIns.classList.toggle("primary", t === "inspect");
   const mBtn = document.getElementById("btnMarkerMode");
   if (mBtn) mBtn.classList.toggle("primary", t === "marker");
   const hints = {
     boxzoom: "좌드래그 위→아래: 확대 / 아래→위: 축소 · 우드래그: 이동 · 휠: 줌",
     pan: "좌/우드래그: 이동 · 휠: 줌 · [Z] 줌 모드 · [F] 전체맞춤",
-    inspect: "도형을 클릭하면 속성 확인 및 이동·복제·삭제·레이어 변경이 가능합니다 (Del: 삭제 · ESC: 취소)",
+    inspect: layerEditMode
+      ? "편집 ON: 도형 드래그=이동 · 꼭짓점(□)=수정 · 변(◇)=스트레치 · Del=삭제 · Ctrl+Z=취소"
+      : "읽기 전용 선택: 도형을 클릭해 속성을 확인하세요 (수정하려면 '레이어 편집'을 ON 하세요)",
     ruler: "시작점과 끝점을 차례로 클릭하세요 (ESC: 취소)",
     ruler45: "시작점 클릭 후 0°/45°/90°/135° 방향으로 스냅됩니다",
     corner: "원코너: 도형 꼭짓점 1개 클릭 → 좌표·내각·인접변 표시 (좌드래그: 확대/축소 · 우드래그: 이동)",
@@ -2312,10 +2510,12 @@ function setTool(t) {
     edge: "엣지 to 엣지: 첫 변 → 두 번째 변 클릭 (측정 중에도 좌드래그 확대/축소 · 우드래그 이동 가능)",
     angle: "첫 번째 점 → 꼭짓점(중심) → 세 번째 점 클릭 (3점 각도)",
     marker: "캔버스에서 원하는 위치를 좌클릭해 마커를 찍으세요 (꼭짓점 자동 스냅 · ESC: 해제)",
-    drawrect: "좌드래그로 사각형을 그리세요 (현재 표시 중인 첫 번째 레이어에 추가 · Ctrl+Z: 되돌리기)",
-    drawpoly: "꼭짓점을 차례로 클릭하고 더블클릭 또는 Enter로 다각형을 완성하세요 (ESC: 취소)"
+    drawrect: "레탱글 그리기: 캔버스에서 좌드래그로 사각형을 그리세요 (그리드 스냅 적용 · Ctrl+Z: 되돌리기)",
+    drawpoly: "다각형 그리기: 꼭짓점을 차례로 클릭하고 더블클릭 또는 Enter로 완성하세요 (ESC: 취소)"
   };
   document.getElementById("toolHint").textContent = hints[t] || "";
+  if (typeof syncEditActiveLayerDropdown === "function") syncEditActiveLayerDropdown();
+  if (typeof renderInspectHud === "function") renderInspectHud();
   canvas.style.cursor = (t === "pan") ? "grab" : "crosshair";
   renderCanvas();
 }
@@ -2645,6 +2845,7 @@ function toggleGroupCollapse(groupKey) {
 function renderLayerSidebar() {
   document.getElementById("layerCountBadge").textContent = overlayLayers.length;
   document.getElementById("statusLayers").textContent = `레이어: ${overlayLayers.length}개`;
+  if (typeof syncEditActiveLayerDropdown === "function") syncEditActiveLayerDropdown();
   const list = document.getElementById("overlayLayerList");
   if (!overlayLayers.length) {
     list.innerHTML = '<div class="muted">GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.</div>';
@@ -3237,6 +3438,10 @@ function renderCanvas() {
   const [vpMaxX, vpMinY] = screenToWorld(w, h);
   const minLodUm = 0.35 / Math.max(1e-9, cam.scale);
 
+  // Hierarchy Display Depth limit (-1 = All, 0 = Top only, 1+ = up to depth N)
+  const depthVal = document.getElementById("optDisplayDepth")?.value || "all";
+  const maxDisplayDepth = (depthVal === "all") ? -1 : parseInt(depthVal, 10);
+
   // Render all visible overlay layers
   for (const L of overlayLayers) {
     if (!L.visible) continue;
@@ -3246,8 +3451,13 @@ function renderCanvas() {
     const baseHex = L.color || "#38bdf8";
     const layerPat = L.pattern || "solid";
     const fillCol = getLayerFillStyle(ctx, baseHex, L.opacity, layerPat);
+    const depthsArr = L.depths || null;
 
-    for (const s of L.shapes) {
+    for (let sIdx = 0; sIdx < L.shapes.length; sIdx++) {
+      if (maxDisplayDepth >= 0 && depthsArr && sIdx < depthsArr.length && depthsArr[sIdx] > maxDisplayDepth) {
+        continue;
+      }
+      const s = L.shapes[sIdx];
       if (s.length < 7) continue;
       // Fast per-shape bbox frustum cull & sub-pixel LOD
       let bx0 = s[1], bx1 = s[1], by0 = s[2], by1 = s[2];
@@ -3304,6 +3514,41 @@ function renderCanvas() {
       }
       ctx.restore();
     }
+  }
+
+  // When Hierarchy Depth is limited (not 'all'), draw subcell bounding boxes at depth === maxDisplayDepth + 1
+  if (maxDisplayDepth >= 0 && typeof cellHierarchies !== "undefined" && cellHierarchies.length && !(typeof cellViewStack !== "undefined" && cellViewStack.length > 0)) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
+    ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 3]);
+    ctx.font = "bold 10.5px ui-monospace, monospace";
+    const targetDepth = maxDisplayDepth + 1;
+    for (const ch of cellHierarchies) {
+      const xf = getDbTransformForFile(ch.source_format, ch.source_file);
+      for (const cname of Object.keys(ch.cells || {})) {
+        const c = ch.cells[cname];
+        for (const b of (c.bboxes || [])) {
+          const bd = (b.length >= 5) ? b[4] : 0;
+          if (bd !== targetDepth) continue;
+          const wx0 = b[0] * xf.sc + xf.dx, wy0 = b[1] * xf.sc + xf.dy;
+          const wx1 = b[2] * xf.sc + xf.dx, wy1 = b[3] * xf.sc + xf.dy;
+          if (wx1 < vpMinX || wx0 > vpMaxX || wy1 < vpMinY || wy0 > vpMaxY) continue;
+          const [sx0, sy1] = worldToScreen(wx0, wy1);
+          const [sx1, sy0] = worldToScreen(wx1, wy0);
+          const rw = Math.max(3, sx1 - sx0), rh = Math.max(3, sy0 - sy1);
+          ctx.fillRect(sx0, sy1, rw, rh);
+          ctx.strokeRect(sx0, sy1, rw, rh);
+          if (rw > 28 && rh > 13) {
+            ctx.fillStyle = "#7dd3fc";
+            ctx.fillText(cname, sx0 + 4, sy1 + 12);
+            ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
+          }
+        }
+      }
+    }
+    ctx.restore();
   }
 
   // Local Density Heatmap Overlay (grid division or fixed µm window)
@@ -3687,24 +3932,82 @@ function renderCanvas() {
     ctx.restore();
   }
 
-  // Highlight inspected/selected shape
+  // Highlight inspected/selected shape + interactive Layout Editor handles (Vertex □ / Edge Stretch ◇)
   if (selectedShape && selectedShape.shape) {
     const s = selectedShape.shape;
-    if (s.length >= 7) {
+    const n = (s.length - 1) >> 1;
+    if (n >= 3) {
       ctx.save();
       ctx.beginPath();
       const [sx0, sy0] = worldToScreen(s[1], s[2]);
       ctx.moveTo(sx0, sy0);
-      for (let i = 3; i + 1 < s.length; i += 2) {
-        const [sx, sy] = worldToScreen(s[i], s[i + 1]);
+      let bMinX = s[1], bMaxX = s[1], bMinY = s[2], bMaxY = s[2];
+      for (let i = 1; i < n; i++) {
+        const vx = s[1 + i * 2], vy = s[2 + i * 2];
+        if (vx < bMinX) bMinX = vx; else if (vx > bMaxX) bMaxX = vx;
+        if (vy < bMinY) bMinY = vy; else if (vy > bMaxY) bMaxY = vy;
+        const [sx, sy] = worldToScreen(vx, vy);
         ctx.lineTo(sx, sy);
       }
       ctx.closePath();
       ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
       ctx.fill();
       ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
+
+      // Interactive Edge Stretch handles (◇) & Vertex handles (□) — ONLY when Layer Edit Mode is ON
+      if (layerEditMode) {
+        const hov = (typeof editHoverHandle !== "undefined") ? editHoverHandle : null;
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          const x1 = s[1 + i * 2], y1 = s[2 + i * 2];
+          const x2 = s[1 + j * 2], y2 = s[2 + j * 2];
+          const [ex1, ey1] = worldToScreen(x1, y1);
+          const [ex2, ey2] = worldToScreen(x2, y2);
+          const mx = 0.5 * (ex1 + ex2), my = 0.5 * (ey1 + ey2);
+          const isEdgeHov = (hov && hov.mode === "edge" && hov.idx === i) || (typeof editDrag !== "undefined" && editDrag && editDrag.mode === "edge" && editDrag.idx === i);
+          if (isEdgeHov) {
+            ctx.strokeStyle = "#4ade80";
+            ctx.lineWidth = 3.2;
+            ctx.beginPath(); ctx.moveTo(ex1, ey1); ctx.lineTo(ex2, ey2); ctx.stroke();
+          }
+          // Midpoint stretch diamond
+          const dsz = isEdgeHov ? 5.5 : 4.2;
+          ctx.fillStyle = isEdgeHov ? "#4ade80" : "#0f172a";
+          ctx.strokeStyle = "#4ade80";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(mx, my - dsz); ctx.lineTo(mx + dsz, my); ctx.lineTo(mx, my + dsz); ctx.lineTo(mx - dsz, my);
+          ctx.closePath();
+          ctx.fill(); ctx.stroke();
+        }
+        for (let i = 0; i < n; i++) {
+          const [vx, vy] = worldToScreen(s[1 + i * 2], s[2 + i * 2]);
+          const isVHov = (hov && hov.mode === "vertex" && hov.idx === i) || (typeof editDrag !== "undefined" && editDrag && editDrag.mode === "vertex" && editDrag.idx === i);
+          const hs = isVHov ? 5.5 : 4.0;
+          ctx.fillStyle = isVHov ? "#fde047" : "#0f172a";
+          ctx.strokeStyle = "#fde047";
+          ctx.lineWidth = 1.8;
+          ctx.fillRect(vx - hs, vy - hs, hs * 2, hs * 2);
+          ctx.strokeRect(vx - hs, vy - hs, hs * 2, hs * 2);
+        }
+      }
+
+      // Live drag feedback pill (ΔX, ΔY or W×H)
+      if (typeof editDrag !== "undefined" && editDrag && editDrag.liveLabel) {
+        const [cxS, cyS] = worldToScreen(0.5 * (bMinX + bMaxX), bMaxY);
+        ctx.font = "bold 11.5px ui-monospace, monospace";
+        const tw = ctx.measureText(editDrag.liveLabel).width;
+        const lx = cxS - tw * 0.5, ly = Math.max(26, cyS - 14);
+        ctx.fillStyle = "rgba(15,23,42,0.94)";
+        ctx.fillRect(lx - 6, ly - 13, tw + 12, 18);
+        ctx.strokeStyle = "#4ade80";
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(lx - 6, ly - 13, tw + 12, 18);
+        ctx.fillStyle = "#bbf7d0";
+        ctx.fillText(editDrag.liveLabel, lx, ly);
+      }
       ctx.restore();
     }
   }
@@ -3890,22 +4193,29 @@ function clearSelectedShape() {
 function renderInspectHud() {
   const hud = document.getElementById("inspectHud");
   if (!hud) return;
-  if (!selectedShape) { hud.classList.add("hidden"); return; }
+  if (!selectedShape || !selectedShape.shape) { hud.classList.add("hidden"); return; }
   const d = selectedShape;
   const L = d.layer;
+  const s = d.shape;
+  const n = (s.length - 1) >> 1;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, area2 = 0;
+  for (let i = 0; i < n; i++) {
+    const x1 = s[1 + i * 2], y1 = s[2 + i * 2];
+    const j = (i + 1) % n;
+    const x2 = s[1 + j * 2], y2 = s[2 + j * 2];
+    area2 += (x1 * y2 - x2 * y1);
+    if (x1 < minX) minX = x1; if (x1 > maxX) maxX = x1;
+    if (y1 < minY) minY = y1; if (y1 > maxY) maxY = y1;
+  }
+  const width = isFinite(minX) ? (maxX - minX) : 0;
+  const height = isFinite(minY) ? (maxY - minY) : 0;
+  const area = Math.abs(area2) * 0.5;
+  const typeName = d.typeName || (n === 4 ? "Rectangle/Quad" : `Polygon(${n})`);
   const title = (typeof currentLang !== "undefined" && currentLang === "en") ? "Shape Inspector" : "도형 속성 인스펙터";
   const layerOpts = overlayLayers.map((ol, i) =>
-    `<option value="${i}" ${ol === L ? "selected" : ""}>L${ol.layer}:${ol.datatype} (${esc(ol.source_file || ol.name)})</option>`
+    `<option value="${i}" ${ol === L ? "selected" : ""}>L${ol.layer}:${ol.datatype} (${esc(ol.displaySourceFile || ol.source_file || ol.name)})</option>`
   ).join("");
-  hud.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;border-bottom:1px solid #263248;padding-bottom:3px;">
-      <b style="color:#38bdf8;">${title} — L${L.layer}:${L.datatype} (${d.typeName})</b>
-      <button class="small" style="padding:1px 5px;font-size:10px;" onclick="clearSelectedShape()">×</button>
-    </div>
-    <div>DB: <span style="color:#cbd5e1;">${esc(L.source_file || L.name)}</span> (${esc(L.format || "")})</div>
-    <div>Size: <b>${d.width.toFixed(4)} × ${d.height.toFixed(4)} µm</b> · Vertices: <b>${d.vertices}</b></div>
-    <div>Area: <b>${d.area.toFixed(4)} µm²</b> · Center: <b>(${((d.minX+d.maxX)*0.5).toFixed(3)}, ${((d.minY+d.maxY)*0.5).toFixed(3)})</b></div>
-    <div>BBox: (${d.minX.toFixed(3)}, ${d.minY.toFixed(3)}) ~ (${d.maxX.toFixed(3)}, ${d.maxY.toFixed(3)}) µm</div>
+  const editControlsHtml = layerEditMode ? `
     <div style="margin-top:6px;padding-top:6px;border-top:1px solid #263248;display:flex;flex-direction:column;gap:5px;pointer-events:auto;">
       <div class="row" style="gap:4px;align-items:center;">
         <span class="muted">ΔX</span><input id="hudMoveDx" type="number" step="any" value="0" style="width:52px;padding:1px 4px;font-size:10.5px;" />
@@ -3918,7 +4228,21 @@ function renderInspectHud() {
         <select id="hudTargetLayer" style="flex:1;padding:1px 4px;font-size:10.5px;">${layerOpts}</select>
         <button class="small" style="padding:1px 6px;font-size:10px;" onclick="moveSelectedShapeToLayer()">레이어 변경</button>
       </div>
+    </div>` : `
+    <div style="margin-top:5px;padding-top:4px;border-top:1px solid #263248;font-size:10.5px;color:#94a3b8;pointer-events:auto;">
+      읽기 전용 — 수정하려면 상단 <button class="small" style="padding:1px 6px;font-size:10px;color:#6ee7b7;border-color:#34d399;" onclick="toggleLayerEditMode(true)">레이어 편집 ON</button>
     </div>`;
+
+  hud.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;border-bottom:1px solid #263248;padding-bottom:3px;">
+      <b style="color:#38bdf8;">${title} — L${L.layer}:${L.datatype} (${typeName})</b>
+      <button class="small" style="padding:1px 5px;font-size:10px;" onclick="clearSelectedShape()">×</button>
+    </div>
+    <div>DB: <span style="color:#cbd5e1;">${esc(L.displaySourceFile || L.source_file || L.name)}</span> (${esc(L.source_format || L.format || "")})</div>
+    <div>Size: <b>${width.toFixed(4)} × ${height.toFixed(4)} µm</b> · Vertices: <b>${n}</b></div>
+    <div>Area: <b>${area.toFixed(4)} µm²</b> · Center: <b>(${((minX+maxX)*0.5).toFixed(3)}, ${((minY+maxY)*0.5).toFixed(3)})</b></div>
+    <div>BBox: (${minX.toFixed(3)}, ${minY.toFixed(3)}) ~ (${maxX.toFixed(3)}, ${maxY.toFixed(3)}) µm</div>
+    ${editControlsHtml}`;
   hud.classList.remove("hidden");
 }
 
@@ -4045,6 +4369,192 @@ canvas.addEventListener("wheel", e => {
   zoomBy(e.deltaY < 0 ? 1.22 : 1 / 1.22, e.clientX - rect.left, e.clientY - rect.top);
 }, { passive: false });
 
+// ==================== INTERACTIVE MOUSE LAYOUT EDITOR ENGINE ====================
+let editDrag = null;        // { mode: 'move'|'vertex'|'edge', idx, startWx, startWy, origShape, nx, ny, moved, liveLabel }
+let editHoverHandle = null; // { mode: 'move'|'vertex'|'edge', idx }
+let editClipboardShape = null;
+
+function getEditGridUm() {
+  const v = parseFloat(document.getElementById("editGridUm")?.value || "0.01");
+  return (isFinite(v) && v > 0) ? v : 0;
+}
+
+function snapValToGrid(val) {
+  const g = getEditGridUm();
+  if (g <= 0) return val;
+  return Math.round(val / g) * g;
+}
+
+function syncEditActiveLayerDropdown() {
+  const sel = document.getElementById("editActiveLayer");
+  if (!sel) return;
+  const prev = sel.value;
+  if (!overlayLayers.length) {
+    sel.innerHTML = '<option value="">(새 레이어 L1:0 자동생성)</option>';
+    return;
+  }
+  sel.innerHTML = overlayLayers.map((L, i) =>
+    `<option value="${i}">L${L.layer}:${L.datatype} — ${esc(L.displaySourceFile || L.source_file || L.name)}</option>`
+  ).join("");
+  if (prev !== "" && Number(prev) < overlayLayers.length) sel.value = prev;
+  else {
+    const firstVis = overlayLayers.findIndex(L => L.visible);
+    if (firstVis >= 0) sel.value = String(firstVis);
+  }
+}
+
+function hitTestSelectedEditHandle(sx, sy, wx, wy) {
+  if (!selectedShape || !selectedShape.shape) return null;
+  const s = selectedShape.shape;
+  const n = (s.length - 1) >> 1;
+  if (n < 3) return null;
+
+  // 1. Check vertex handles (□) within 10px
+  let bestV = -1, bestVD2 = 100;
+  for (let i = 0; i < n; i++) {
+    const [vx, vy] = worldToScreen(s[1 + i * 2], s[2 + i * 2]);
+    const d2 = (vx - sx) * (vx - sx) + (vy - sy) * (vy - sy);
+    if (d2 <= bestVD2) { bestVD2 = d2; bestV = i; }
+  }
+  if (bestV >= 0) return { mode: "vertex", idx: bestV };
+
+  // 2. Check edge midpoint handles (◇) within 10px OR edge segments within 6px
+  let bestE = -1, bestED2 = 100;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const [x1, y1] = worldToScreen(s[1 + i * 2], s[2 + i * 2]);
+    const [x2, y2] = worldToScreen(s[1 + j * 2], s[2 + j * 2]);
+    const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2);
+    const md2 = (mx - sx) * (mx - sx) + (my - sy) * (my - sy);
+    if (md2 <= bestED2) { bestED2 = md2; bestE = i; }
+    // Also check direct edge proximity
+    const ex = x2 - x1, ey = y2 - y1;
+    const len2 = ex * ex + ey * ey;
+    if (len2 > 1e-6) {
+      let t = ((sx - x1) * ex + (sy - y1) * ey) / len2;
+      if (t >= 0.1 && t <= 0.9) {
+        const px = x1 + t * ex, py = y1 + t * ey;
+        const d2 = (sx - px) * (sx - px) + (sy - py) * (sy - py);
+        if (d2 <= 36 && d2 < bestED2) { bestED2 = d2; bestE = i; }
+      }
+    }
+  }
+  if (bestE >= 0) return { mode: "edge", idx: bestE };
+
+  // 3. Check interior of selected shape
+  if (pointInPolyFlat(wx, wy, s)) return { mode: "move", idx: -1 };
+  return null;
+}
+
+function getSelectedShapeCenter(s) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 1; i + 1 < s.length; i += 2) {
+    if (s[i] < x0) x0 = s[i]; if (s[i] > x1) x1 = s[i];
+    if (s[i + 1] < y0) y0 = s[i + 1]; if (s[i + 1] > y1) y1 = s[i + 1];
+  }
+  return { cx: 0.5 * (x0 + x1), cy: 0.5 * (y0 + y1), w: x1 - x0, h: y1 - y0 };
+}
+
+async function duplicateSelectedShapeQuick() {
+  if (!selectedShape || !selectedShape.shape) { alert("복제할 도형을 먼저 클릭해 선택하세요."); return; }
+  const L = selectedShape.layer;
+  const s = selectedShape.shape;
+  const g = getEditGridUm();
+  const c = getSelectedShapeCenter(s);
+  const off = g > 0 ? Math.max(g * 5, Math.min(c.w * 0.25, 2.0)) : 0.5;
+  pushLayerUndo();
+  const clone = s.slice();
+  for (let i = 1; i + 1 < clone.length; i += 2) {
+    clone[i] = snapValToGrid(clone[i] + off);
+    clone[i + 1] = snapValToGrid(clone[i + 1] + off);
+  }
+  L.shapes.push(clone);
+  selectedShape = { layer: L, shape: clone };
+  await syncLayerToServer(L);
+  renderInspectHud(); renderLayerSidebar(); recalcDensity(); renderCanvas();
+}
+
+async function pasteClipboardShape() {
+  if (!editClipboardShape) return;
+  let target = selectedShape ? selectedShape.layer : null;
+  const selEl = document.getElementById("editActiveLayer");
+  if (!target && selEl && selEl.value !== "") target = overlayLayers[Number(selEl.value)];
+  if (!target) target = overlayLayers.find(L => L.visible);
+  if (!target) return;
+
+  const clone = editClipboardShape.slice();
+  const c = getSelectedShapeCenter(clone);
+  const tx = (cam.mouseWx !== undefined) ? snapValToGrid(cam.mouseWx) : (c.cx + 1.0);
+  const ty = (cam.mouseWy !== undefined) ? snapValToGrid(cam.mouseWy) : (c.cy + 1.0);
+  const dx = tx - c.cx, dy = ty - c.cy;
+  for (let i = 1; i + 1 < clone.length; i += 2) { clone[i] += dx; clone[i + 1] += dy; }
+  pushLayerUndo();
+  target.shapes.push(clone);
+  selectedShape = { layer: target, shape: clone };
+  await syncLayerToServer(target);
+  renderInspectHud(); renderLayerSidebar(); recalcDensity(); renderCanvas();
+}
+
+async function rotateSelectedShape90() {
+  if (!selectedShape || !selectedShape.shape) { alert("회전할 도형을 먼저 클릭해 선택하세요."); return; }
+  const L = selectedShape.layer, s = selectedShape.shape;
+  const { cx, cy } = getSelectedShapeCenter(s);
+  pushLayerUndo();
+  for (let i = 1; i + 1 < s.length; i += 2) {
+    const rx = s[i] - cx, ry = s[i + 1] - cy;
+    s[i] = snapValToGrid(cx + ry);
+    s[i + 1] = snapValToGrid(cy - rx);
+  }
+  await syncLayerToServer(L);
+  renderInspectHud(); renderLayerSidebar(); recalcDensity(); renderCanvas();
+}
+
+async function flipSelectedShape(axis) {
+  if (!selectedShape || !selectedShape.shape) { alert("반전할 도형을 먼저 클릭해 선택하세요."); return; }
+  const L = selectedShape.layer, s = selectedShape.shape;
+  const { cx, cy } = getSelectedShapeCenter(s);
+  pushLayerUndo();
+  for (let i = 1; i + 1 < s.length; i += 2) {
+    if (axis === "x") s[i] = snapValToGrid(2 * cx - s[i]);
+    if (axis === "y") s[i + 1] = snapValToGrid(2 * cy - s[i + 1]);
+  }
+  await syncLayerToServer(L);
+  renderInspectHud(); renderLayerSidebar(); recalcDensity(); renderCanvas();
+}
+
+async function nudgeSelectedShape(dx, dy) {
+  if (!selectedShape || !selectedShape.shape) return;
+  const L = selectedShape.layer, s = selectedShape.shape;
+  pushLayerUndo();
+  for (let i = 1; i + 1 < s.length; i += 2) {
+    s[i] += dx;
+    s[i + 1] += dy;
+  }
+  await syncLayerToServer(L);
+  renderInspectHud(); renderLayerSidebar(); recalcDensity(); renderCanvas();
+}
+
+function startEditDrag(mode, idx, wx, wy) {
+  const s = selectedShape.shape;
+  const n = (s.length - 1) >> 1;
+  let nx = 0, ny = 0;
+  if (mode === "edge" && idx >= 0 && idx < n) {
+    const j = (idx + 1) % n;
+    const ex = s[1 + j * 2] - s[1 + idx * 2];
+    const ey = s[2 + j * 2] - s[2 + idx * 2];
+    const len = Math.hypot(ex, ey);
+    if (len > 1e-12) { nx = -ey / len; ny = ex / len; }
+  }
+  editDrag = {
+    mode, idx, startWx: wx, startWy: wy,
+    origShape: s.slice(),
+    nx, ny,
+    moved: false,
+    undoSaved: false,
+    liveLabel: ""
+  };
+}
+
 canvas.addEventListener("mousedown", e => {
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
@@ -4055,21 +4565,23 @@ canvas.addEventListener("mousedown", e => {
     cam.dragging = true;
     cam.lastMx = e.clientX; cam.lastMy = e.clientY;
     cam.panStartX = cam.x; cam.panStartY = cam.y;
+    cam.panClickStart = (e.button === 0 && activeTool === "pan") ? { clientX: e.clientX, clientY: e.clientY, wx, wy } : null;
     canvas.style.cursor = "grabbing";
     return;
   }
   if (e.button !== 0) return;
 
-  // Draw Box [B]
+  // Draw Box [B] (with grid snap)
   if (activeTool === "drawrect") {
-    drawRectStart = { sx, sy, wx, wy };
-    drawRectCur = { sx, sy, wx, wy };
+    const swx = snapValToGrid(wx), swy = snapValToGrid(wy);
+    drawRectStart = { sx, sy, wx: swx, wy: swy };
+    drawRectCur = { sx, sy, wx: swx, wy: swy };
     return;
   }
-  // Draw Polygon [N]
+  // Draw Polygon [N] (with corner or grid snap)
   if (activeTool === "drawpoly") {
-    const px = snapPreview ? snapPreview.x : wx;
-    const py = snapPreview ? snapPreview.y : wy;
+    const px = snapPreview ? snapPreview.x : snapValToGrid(wx);
+    const py = snapPreview ? snapPreview.y : snapValToGrid(wy);
     drawPolyPts.push({ x: px, y: py });
     renderCanvas();
     return;
@@ -4081,8 +4593,30 @@ canvas.addEventListener("mousedown", e => {
     return;
   }
 
-  // Measurement / Marker / Inspect tools:
-  // Short Left-Click = place measurement/marker/select;
+  // Interactive Mouse Layout Editor in Select [Q] mode — ONLY when Layer Edit Mode is ON!
+  if (layerEditMode && activeTool === "inspect" && !e.shiftKey) {
+    const hitH = hitTestSelectedEditHandle(sx, sy, wx, wy);
+    if (hitH) {
+      startEditDrag(hitH.mode, hitH.idx, wx, wy);
+      renderCanvas();
+      return;
+    }
+    const picked = pickShapeAt(wx, wy);
+    if (picked) {
+      selectedShape = picked;
+      renderInspectHud();
+      startEditDrag("move", -1, wx, wy);
+      renderCanvas();
+      return;
+    }
+    // Clicked empty space in Select mode -> allow drag-zoom if dragged, or deselect on click
+    selectedShape = null;
+    renderInspectHud();
+    renderCanvas();
+  }
+
+  // Measurement / Marker / Empty-space Select:
+  // Short Left-Click = place measurement/marker;
   // Left-Drag (>6px) = Directional Drag Zoom (Top->Bottom: Zoom In, Bottom->Top: Zoom Out) while keeping pendingPts!
   measDragStart = {
     sx, sy, wx, wy,
@@ -4092,10 +4626,34 @@ canvas.addEventListener("mousedown", e => {
   };
 });
 
-window.addEventListener("mouseup", () => {
+window.addEventListener("mouseup", async e => {
   if (cam.dragging) {
     cam.dragging = false;
     canvas.style.cursor = (activeTool === "pan") ? "grab" : "crosshair";
+    if (cam.panClickStart) {
+      const movedPx = Math.hypot(e.clientX - cam.panClickStart.clientX, e.clientY - cam.panClickStart.clientY);
+      const clickPt = cam.panClickStart;
+      cam.panClickStart = null;
+      if (movedPx <= 6) {
+        cam.x = clickPt.wx;
+        cam.y = clickPt.wy;
+        const stEl = document.getElementById("statusMove");
+        if (stEl) stEl.textContent = `클릭 중앙 이동: (${clickPt.wx.toFixed(3)}, ${clickPt.wy.toFixed(3)}) µm`;
+        renderCanvas();
+      }
+    }
+  }
+  if (editDrag) {
+    const finished = editDrag;
+    editDrag = null;
+    if (finished.moved && selectedShape && selectedShape.layer) {
+      await syncLayerToServer(selectedShape.layer);
+      renderInspectHud();
+      renderLayerSidebar();
+      recalcDensity();
+    }
+    renderCanvas();
+    return;
   }
   if (measDragStart) {
     const clickInfo = measDragStart;
@@ -4127,6 +4685,12 @@ window.addEventListener("mouseup", () => {
           cam.scale = Math.min(1e7, cam.scale * 2.0);
         }
       }
+    } else if (activeTool === "boxzoom") {
+      // Short left-click in Zoom [Z] mode: center viewport on clicked point
+      cam.x = boxZoomStart.wx;
+      cam.y = boxZoomStart.wy;
+      const stEl = document.getElementById("statusMove");
+      if (stEl) stEl.textContent = `클릭 중앙 이동: (${boxZoomStart.wx.toFixed(3)}, ${boxZoomStart.wy.toFixed(3)}) µm`;
     }
     boxZoomStart = null; boxZoomCur = null;
     renderCanvas();
@@ -4151,7 +4715,53 @@ canvas.addEventListener("mousemove", e => {
   cam.mouseWx = wx; cam.mouseWy = wy;
   cam.lastCanvasX = sx; cam.lastCanvasY = sy;
 
-  if (measDragStart && (Math.abs(sx - measDragStart.sx) > 6 || Math.abs(sy - measDragStart.sy) > 6)) {
+  if (editDrag && selectedShape && selectedShape.shape) {
+    const s = selectedShape.shape;
+    const orig = editDrag.origShape;
+    const n = (s.length - 1) >> 1;
+    let dx = wx - editDrag.startWx;
+    let dy = wy - editDrag.startWy;
+    if (!editDrag.undoSaved && (Math.hypot(dx, dy) * cam.scale > 2.5)) {
+      // Save pre-drag state once for clean Ctrl+Z Undo
+      for (let i = 0; i < orig.length; i++) s[i] = orig[i];
+      pushLayerUndo();
+      editDrag.undoSaved = true;
+      editDrag.moved = true;
+    }
+    if (editDrag.moved) {
+      if (editDrag.mode === "move") {
+        if (e.shiftKey) {
+          if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0;
+        }
+        dx = snapValToGrid(dx);
+        dy = snapValToGrid(dy);
+        for (let i = 1; i + 1 < s.length; i += 2) {
+          s[i] = orig[i] + dx;
+          s[i + 1] = orig[i + 1] + dy;
+        }
+        editDrag.liveLabel = `이동 ΔX=${fmtSigned(dx)}, ΔY=${fmtSigned(dy)} µm`;
+      } else if (editDrag.mode === "vertex") {
+        const vi = editDrag.idx;
+        const nx = snapValToGrid(wx), ny = snapValToGrid(wy);
+        s[1 + vi * 2] = nx;
+        s[2 + vi * 2] = ny;
+        editDrag.liveLabel = `꼭짓점 (${nx.toFixed(3)}, ${ny.toFixed(3)}) µm`;
+      } else if (editDrag.mode === "edge") {
+        const ei = editDrag.idx;
+        const ej = (ei + 1) % n;
+        let proj = dx * editDrag.nx + dy * editDrag.ny;
+        proj = snapValToGrid(proj);
+        const sdx = editDrag.nx * proj, sdy = editDrag.ny * proj;
+        s[1 + ei * 2] = orig[1 + ei * 2] + sdx;
+        s[2 + ei * 2] = orig[2 + ei * 2] + sdy;
+        s[1 + ej * 2] = orig[1 + ej * 2] + sdx;
+        s[2 + ej * 2] = orig[2 + ej * 2] + sdy;
+        const c = getSelectedShapeCenter(s);
+        editDrag.liveLabel = `스트레치 Δ=${fmtSigned(proj)} µm (${c.w.toFixed(3)}×${c.h.toFixed(3)})`;
+      }
+      renderCanvas();
+    }
+  } else if (measDragStart && (Math.abs(sx - measDragStart.sx) > 6 || Math.abs(sy - measDragStart.sy) > 6)) {
     // Promote left-drag in measurement mode to directional Drag Zoom (preserving pendingPts!)
     boxZoomStart = { sx: measDragStart.sx, sy: measDragStart.sy, wx: measDragStart.wx, wy: measDragStart.wy };
     boxZoomCur = { sx, sy, wx, wy };
@@ -4170,11 +4780,29 @@ canvas.addEventListener("mousemove", e => {
     }
     renderCanvas();
   } else if (drawRectStart) {
-    drawRectCur = { sx, sy, wx, wy };
+    drawRectCur = { sx, sy, wx: snapValToGrid(wx), wy: snapValToGrid(wy) };
     renderCanvas();
   } else if (boxZoomStart) {
     boxZoomCur = { sx, sy, wx, wy };
     renderCanvas();
+  } else if (layerEditMode && activeTool === "inspect") {
+    const prevH = editHoverHandle;
+    editHoverHandle = hitTestSelectedEditHandle(sx, sy, wx, wy);
+    if (editHoverHandle) {
+      if (editHoverHandle.mode === "move") canvas.style.cursor = "move";
+      else if (editHoverHandle.mode === "vertex") canvas.style.cursor = "pointer";
+      else if (editHoverHandle.mode === "edge") {
+        const s = selectedShape.shape, n = (s.length - 1) >> 1;
+        const i = editHoverHandle.idx, j = (i + 1) % n;
+        const ex = Math.abs(s[1 + j * 2] - s[1 + i * 2]);
+        const ey = Math.abs(s[2 + j * 2] - s[2 + i * 2]);
+        canvas.style.cursor = ex > ey ? "ns-resize" : "ew-resize";
+      }
+    } else {
+      canvas.style.cursor = "default";
+    }
+    const changed = (!!prevH !== !!editHoverHandle) || (prevH && editHoverHandle && (prevH.mode !== editHoverHandle.mode || prevH.idx !== editHoverHandle.idx));
+    if (changed || document.getElementById("optCrosshair")?.checked || document.getElementById("optRulers")?.checked) renderCanvas();
   } else if (activeTool === "corner" || activeTool === "c2c" || activeTool === "angle" || activeTool === "marker" || activeTool === "drawpoly") {
     snapPreview = findNearestVertex(wx, wy, 16);
     renderCanvas();
@@ -4210,6 +4838,14 @@ window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === "z") { undoLayerEdit(); e.preventDefault(); return; }
   if ((e.ctrlKey || e.metaKey) && k === "y") { redoLayerEdit(); e.preventDefault(); return; }
+  if (layerEditMode && (e.ctrlKey || e.metaKey) && k === "d" && selectedShape) { duplicateSelectedShapeQuick(); e.preventDefault(); return; }
+  if (layerEditMode && (e.ctrlKey || e.metaKey) && k === "c" && selectedShape && selectedShape.shape) {
+    editClipboardShape = selectedShape.shape.slice();
+    const stEl = document.getElementById("statusMove");
+    if (stEl) stEl.textContent = "도형 복사됨 (Ctrl+V로 붙여넣기)";
+    e.preventDefault(); return;
+  }
+  if (layerEditMode && (e.ctrlKey || e.metaKey) && k === "v" && editClipboardShape) { pasteClipboardShape(); e.preventDefault(); return; }
   if (e.key === "Enter" && activeTool === "drawpoly" && drawPolyPts.length >= 3) {
     commitDrawnPolygon(drawPolyPts);
     drawPolyPts = [];
@@ -4218,18 +4854,18 @@ window.addEventListener("keydown", e => {
     return;
   }
   if (e.key === "Escape") {
-    pendingPts = []; boxZoomStart = null; boxZoomCur = null; snapPreview = null; measDragStart = null;
+    pendingPts = []; boxZoomStart = null; boxZoomCur = null; snapPreview = null; measDragStart = null; editDrag = null;
     drawRectStart = null; drawRectCur = null; drawPolyPts = [];
     clearSelectedShape();
     setTool("boxzoom");
     return;
   }
-  if (e.key === "Delete" && selectedShape) { deleteSelectedShape(); e.preventDefault(); return; }
+  if (layerEditMode && (e.key === "Delete" || e.key === "Backspace") && selectedShape) { deleteSelectedShape(); e.preventDefault(); return; }
   if (k === "z") { setTool("boxzoom"); e.preventDefault(); }
   else if (k === "p") { setTool("pan"); e.preventDefault(); }
   else if (k === "q") { setTool("inspect"); e.preventDefault(); }
-  else if (k === "b") { setTool("drawrect"); e.preventDefault(); }
-  else if (k === "n") { setTool("drawpoly"); e.preventDefault(); }
+  else if (k === "b" && layerEditMode) { setTool("drawrect"); e.preventDefault(); }
+  else if (k === "n" && layerEditMode) { setTool("drawpoly"); e.preventDefault(); }
   else if (k === "r") { setTool("ruler"); e.preventDefault(); }
   else if (k === "4") { setTool("ruler45"); e.preventDefault(); }
   else if (k === "c") { setTool("corner"); e.preventDefault(); }
@@ -4254,6 +4890,16 @@ window.addEventListener("keydown", e => {
   } else if (k === "m") {
     setTool("marker"); e.preventDefault();
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+    // In Layer Edit ON + Select [Q] mode with a selected shape: arrow keys nudge the shape!
+    if (layerEditMode && activeTool === "inspect" && selectedShape && selectedShape.shape) {
+      const baseStep = getEditGridUm() || 0.01;
+      const step = e.shiftKey ? baseStep * 10 : baseStep;
+      const ndx = e.key === "ArrowLeft" ? -step : (e.key === "ArrowRight" ? step : 0);
+      const ndy = e.key === "ArrowUp" ? step : (e.key === "ArrowDown" ? -step : 0);
+      nudgeSelectedShape(ndx, ndy);
+      e.preventDefault();
+      return;
+    }
     const step = (canvas.clientWidth * 0.12) / cam.scale;
     if (e.key === "ArrowLeft") cam.x -= step;
     else if (e.key === "ArrowRight") cam.x += step;
@@ -4938,43 +5584,269 @@ function clearCellHighlight() {
   renderCanvas();
 }
 
-function selectCellInTree(hIdx, cellName) {
+let cellViewStack = [];      // [{ hIdx, source_file, cellName, savedLayers, savedCam }]
+let cellInstCycleIdx = 0;
+
+function onDisplayDepthChange() {
+  renderCanvas();
+}
+
+function stepDisplayDepth(delta) {
+  const sel = document.getElementById("optDisplayDepth");
+  if (!sel) return;
+  const order = ["0", "1", "2", "3", "4", "5", "all"];
+  let idx = order.indexOf(sel.value);
+  if (idx < 0) idx = order.length - 1;
+  idx = Math.max(0, Math.min(order.length - 1, idx + delta));
+  sel.value = order[idx];
+  renderCanvas();
+}
+
+function zoomToCellBBox(h, bboxes, singleIdx) {
+  if (!bboxes || !bboxes.length) return;
+  const xf = getDbTransformForFile(h.source_format, h.source_file);
+  const targets = (singleIdx !== undefined && singleIdx >= 0 && singleIdx < bboxes.length)
+    ? [bboxes[singleIdx]] : bboxes;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const b of targets) {
+    minX = Math.min(minX, b[0] * xf.sc + xf.dx);
+    minY = Math.min(minY, b[1] * xf.sc + xf.dy);
+    maxX = Math.max(maxX, b[2] * xf.sc + xf.dx);
+    maxY = Math.max(maxY, b[3] * xf.sc + xf.dy);
+  }
+  if (isFinite(minX)) {
+    const rect = canvas.getBoundingClientRect();
+    const cw = Math.max(1.0, (maxX - minX) * 1.45);
+    const ch = Math.max(1.0, (maxY - minY) * 1.45);
+    cam.x = 0.5 * (minX + maxX);
+    cam.y = 0.5 * (minY + maxY);
+    cam.scale = Math.max(1e-4, Math.min(2000, Math.min(rect.width / cw, rect.height / ch)));
+  }
+}
+
+function selectCellInTree(hIdx, cellName, forceLocate) {
   const h = cellHierarchies[hIdx];
   if (!h || !h.cells || !h.cells[cellName]) return;
-  if (selectedCellHighlight && selectedCellHighlight.source_file === h.source_file && selectedCellHighlight.cellName === cellName) {
+  if (!forceLocate && selectedCellHighlight && selectedCellHighlight.source_file === h.source_file && selectedCellHighlight.cellName === cellName) {
     clearCellHighlight();
     return;
   }
+  // If currently descended inside a cell, return to Top first so user sees Top-level placement!
+  if (cellViewStack.length > 0) returnToTopCell(true);
+
   const c = h.cells[cellName];
+  cellInstCycleIdx = 0;
   selectedCellHighlight = {
+    hIdx,
     source_file: h.source_file,
     source_format: h.source_format,
     cellName,
     bboxes: c.bboxes || []
   };
   document.getElementById("btnClearCellHl")?.classList.remove("hidden");
+  updateCellInstNavUi();
   renderCellHierarchyTree();
-
-  // Auto-zoom to show the selected cell's placement bounding box(es)
-  if (selectedCellHighlight.bboxes.length) {
-    const xf = getDbTransformForFile(h.source_format, h.source_file);
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const b of selectedCellHighlight.bboxes) {
-      minX = Math.min(minX, b[0] * xf.sc + xf.dx);
-      minY = Math.min(minY, b[1] * xf.sc + xf.dy);
-      maxX = Math.max(maxX, b[2] * xf.sc + xf.dx);
-      maxY = Math.max(maxY, b[3] * xf.sc + xf.dy);
-    }
-    if (isFinite(minX)) {
-      const rect = canvas.getBoundingClientRect();
-      const cw = Math.max(1.0, (maxX - minX) * 1.45);
-      const ch = Math.max(1.0, (maxY - minY) * 1.45);
-      cam.x = 0.5 * (minX + maxX);
-      cam.y = 0.5 * (minY + maxY);
-      cam.scale = Math.max(1e-4, Math.min(2000, Math.min(rect.width / cw, rect.height / ch)));
-    }
-  }
+  renderCellDisplayModalTree();
+  zoomToCellBBox(h, selectedCellHighlight.bboxes, selectedCellHighlight.bboxes.length > 1 ? 0 : -1);
   renderCanvas();
+}
+
+function updateCellInstNavUi() {
+  const nav = document.getElementById("cellInstNav");
+  const lbl = document.getElementById("cellInstIdxLbl");
+  if (!nav || !lbl) return;
+  const total = (selectedCellHighlight && selectedCellHighlight.bboxes) ? selectedCellHighlight.bboxes.length : 0;
+  if (total > 1) {
+    nav.classList.remove("hidden");
+    lbl.textContent = `${cellInstCycleIdx + 1}/${total}`;
+  } else {
+    nav.classList.add("hidden");
+  }
+}
+
+function cycleCellInstance(delta) {
+  if (!selectedCellHighlight || !selectedCellHighlight.bboxes || !selectedCellHighlight.bboxes.length) return;
+  const h = cellHierarchies[selectedCellHighlight.hIdx];
+  if (!h) return;
+  const n = selectedCellHighlight.bboxes.length;
+  cellInstCycleIdx = (cellInstCycleIdx + delta + n) % n;
+  updateCellInstNavUi();
+  zoomToCellBBox(h, selectedCellHighlight.bboxes, cellInstCycleIdx);
+  renderCanvas();
+}
+
+function updateCellViewBanner() {
+  const banner = document.getElementById("cellViewBanner");
+  const bc = document.getElementById("cellViewBreadcrumb");
+  if (!banner || !bc) return;
+  if (!cellViewStack.length) {
+    banner.classList.add("hidden");
+    return;
+  }
+  const pathStr = ["TOP", ...cellViewStack.map(s => s.cellName)].join(" > ");
+  bc.textContent = pathStr;
+  banner.classList.remove("hidden");
+}
+
+async function descendIntoCell(hIdx, cellName, ev) {
+  if (ev) ev.stopPropagation();
+  const h = cellHierarchies[hIdx];
+  if (!h) return;
+  try {
+    const qs = new URLSearchParams({ file: h.source_file || "", cell: cellName });
+    const resp = await fetch("/api/cell-view?" + qs.toString(), { method: "POST" });
+    const data = await resp.json();
+    if (!resp.ok) { alert("셀 진입 오류: " + (data.error || "셀을 찾을 수 없습니다.")); return; }
+
+    // Push current view snapshot onto stack
+    cellViewStack.push({
+      hIdx,
+      source_file: h.source_file,
+      cellName,
+      savedLayers: overlayLayers.slice(),
+      savedCam: { x: cam.x, y: cam.y, scale: cam.scale }
+    });
+
+    // Replace canvas view with local cell layers
+    overlayLayers = [];
+    for (const L of (data.layers || [])) {
+      const col = LAYER_COLORS[overlayLayers.length % LAYER_COLORS.length];
+      L.color = col;
+      L.pattern = "solid";
+      L.opacity = 0.5;
+      L.visible = true;
+      L.shiftX = 0; L.shiftY = 0; L.scaleFactor = 1.0;
+      L.dbGroupId = nextDbInstanceId++;
+      L.displaySourceFile = `[CELL] ${cellName}`;
+      overlayLayers.push(L);
+    }
+    selectedCellHighlight = null;
+    updateCellViewBanner();
+    closeCellDisplayModal();
+    renderLayerSidebar();
+    recalcDensity();
+    fitView();
+  } catch (err) {
+    alert("셀 진입 실패: " + err.message);
+  }
+}
+
+function ascendFromCell() {
+  if (!cellViewStack.length) return;
+  const prev = cellViewStack.pop();
+  overlayLayers = prev.savedLayers;
+  cam.x = prev.savedCam.x;
+  cam.y = prev.savedCam.y;
+  cam.scale = prev.savedCam.scale;
+  updateCellViewBanner();
+  renderLayerSidebar();
+  recalcDensity();
+  renderCanvas();
+}
+
+function returnToTopCell(silent) {
+  if (!cellViewStack.length) return;
+  const rootSnap = cellViewStack[0];
+  cellViewStack = [];
+  overlayLayers = rootSnap.savedLayers;
+  cam.x = rootSnap.savedCam.x;
+  cam.y = rootSnap.savedCam.y;
+  cam.scale = rootSnap.savedCam.scale;
+  updateCellViewBanner();
+  renderLayerSidebar();
+  recalcDensity();
+  if (!silent) renderCanvas();
+}
+
+function locateCurrentCellInTop() {
+  if (!cellViewStack.length) return;
+  const top = cellViewStack[cellViewStack.length - 1];
+  returnToTopCell(true);
+  selectCellInTree(top.hIdx, top.cellName, true);
+}
+
+function openCellDisplayModal() {
+  const modal = document.getElementById("cellDisplayModal");
+  if (!modal) return;
+  renderCellDisplayModalTree();
+  modal.classList.remove("hidden");
+}
+
+function closeCellDisplayModal() {
+  document.getElementById("cellDisplayModal")?.classList.add("hidden");
+}
+
+function renderCellDisplayModalTree() {
+  const body = document.getElementById("cellDisplayModalBody");
+  const sumEl = document.getElementById("cellDisplaySummary");
+  if (!body) return;
+  const q = (document.getElementById("cellDisplaySearch")?.value || "").trim().toLowerCase();
+  if (!cellHierarchies.length) {
+    if (sumEl) sumEl.textContent = "0 Cells";
+    body.innerHTML = `<div class="muted" style="padding:18px;text-align:center;">GDS 또는 OASIS 파일을 열거나 '+ 새 Cell'로 셀을 추가하면 계층 구조가 여기에 표시됩니다.</div>`;
+    return;
+  }
+
+  let totalCells = 0;
+  let html = "";
+  cellHierarchies.forEach((h, hIdx) => {
+    const names = Object.keys(h.cells || {});
+    totalCells += names.length;
+    const fmtTag = (h.source_format || "gds").toUpperCase();
+    html += `<div style="background:#0d1322;border:1px solid var(--border);border-radius:7px;padding:7px;margin-bottom:6px;">
+      <div class="row" style="justify-content:space-between;margin-bottom:5px;">
+        <b style="color:var(--accent);font-size:11.5px;"><span class="badge" style="font-size:9.5px;margin-right:4px;">${esc(fmtTag)}</span>${esc(h.source_file)}</b>
+        <span class="muted" style="font-size:10.5px;">Max Depth: ${h.max_depth ?? 0} · ${names.length} Cells</span>
+      </div>`;
+
+    if (q) {
+      const matched = names.filter(nm => nm.toLowerCase().includes(q));
+      if (!matched.length) {
+        html += `<div class="muted" style="font-size:11px;padding:4px;">검색 결과 없음</div>`;
+      } else {
+        for (const nm of matched.slice(0, 150)) {
+          const c = h.cells[nm];
+          const isSel = !!(selectedCellHighlight && selectedCellHighlight.source_file === h.source_file && selectedCellHighlight.cellName === nm);
+          const safeName = esc(nm).replace(/'/g, "\\'");
+          html += `<div style="display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:4px;background:${isSel ? "rgba(250,204,21,0.18)" : "transparent"};border:1px solid ${isSel ? "#fde047" : "transparent"};">
+            <span style="flex:1;font-family:monospace;color:${isSel ? "#fef08a" : "#e2e8f0"};">${esc(nm)}</span>
+            <span class="muted" style="font-size:10.5px;">${c.instances}개 배치 · ${c.shapes}도형</span>
+            <button class="small" style="padding:1px 6px;font-size:10.5px;" onclick="selectCellInTree(${hIdx}, '${safeName}', true); closeCellDisplayModal();">📍 위치</button>
+            <button class="primary small" style="padding:1px 6px;font-size:10.5px;" onclick="descendIntoCell(${hIdx}, '${safeName}', event)">🔍 진입</button>
+          </div>`;
+        }
+      }
+    } else {
+      const renderRow = (cellName, depth, pathKey, refCount) => {
+        const c = h.cells[cellName];
+        if (!c || depth > 24) return "";
+        const hasKids = (c.children && c.children.length > 0);
+        const isCol = !!collapsedCells["m_" + pathKey];
+        const isSel = !!(selectedCellHighlight && selectedCellHighlight.source_file === h.source_file && selectedCellHighlight.cellName === cellName);
+        const safeName = esc(cellName).replace(/'/g, "\\'");
+        const pad = depth * 14;
+        const toggleIcon = hasKids ? (isCol ? "▸" : "▾") : "•";
+        const countTxt = refCount > 1 ? ` ×${refCount}` : "";
+        let out = `<div style="display:flex;align-items:center;gap:5px;padding:3px 6px 3px ${6 + pad}px;border-radius:4px;background:${isSel ? "rgba(250,204,21,0.18)" : "transparent"};border:1px solid ${isSel ? "#fde047" : "transparent"};">
+          <span onclick="${hasKids ? `collapsedCells['m_${esc(pathKey).replace(/'/g, "\\'")}']=!collapsedCells['m_${esc(pathKey).replace(/'/g, "\\'")}']; renderCellDisplayModalTree();` : ""}" style="width:14px;text-align:center;cursor:${hasKids ? "pointer" : "default"};color:${hasKids ? "#38bdf8" : "#64748b"};font-family:monospace;">${toggleIcon}</span>
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace;color:${isSel ? "#fef08a" : "#e2e8f0"};" title="${esc(cellName)}">${esc(cellName)}<span style="color:#a78bfa;">${countTxt}</span> <span class="muted" style="font-size:10px;">(D${depth} · ${c.instances}i · ${c.shapes}s)</span></span>
+          <button class="small" style="padding:1px 6px;font-size:10.5px;" onclick="selectCellInTree(${hIdx}, '${safeName}', true); closeCellDisplayModal();" title="Top 레벨에서 이 셀 위치로 이동 &amp; 하이라이트">📍 위치</button>
+          <button class="primary small" style="padding:1px 6px;font-size:10.5px;" onclick="descendIntoCell(${hIdx}, '${safeName}', event)" title="이 셀 내부로 진입하여 로컬 도면 보기">🔍 진입</button>
+        </div>`;
+        if (hasKids && !isCol) {
+          for (const ch of c.children) {
+            out += renderRow(ch.name, depth + 1, `${pathKey}/${ch.name}`, ch.count || 1);
+          }
+        }
+        return out;
+      };
+      const roots = (h.roots && h.roots.length) ? h.roots : names.slice(0, 1);
+      for (const r of roots) html += renderRow(r, 0, `${hIdx}:${r}`, 1);
+    }
+    html += `</div>`;
+  });
+  if (sumEl) sumEl.textContent = `총 ${totalCells} Cells`;
+  body.innerHTML = html;
 }
 
 function renderCellHierarchyTree() {
@@ -4985,7 +5857,7 @@ function renderCellHierarchyTree() {
   if (badge) badge.textContent = String(totalCells);
   if (!el) return;
   if (!cellHierarchies.length) {
-    el.innerHTML = `<div class="muted">GDS 또는 OASIS 파일을 열면 Cell 계층 구조(트리)가 표시됩니다. 셀을 클릭하면 도면 위치가 하이라이트됩니다.</div>`;
+    el.innerHTML = `<div class="muted">GDS 또는 OASIS 파일을 열면 Cell 계층 구조(트리)가 표시됩니다. 셀을 클릭하면 위치 이동 또는 내부 진입이 가능합니다.</div>`;
     return;
   }
 
@@ -5006,10 +5878,12 @@ function renderCellHierarchyTree() {
       const pad = depth * 12;
       const toggleIcon = hasKids ? (isCol ? "▸" : "▾") : "•";
       const countTxt = refCount > 1 ? ` ×${refCount}` : "";
-      let out = `<div onclick="selectCellInTree(${hIdx}, '${esc(cellName).replace(/'/g, "\\'")}')" style="display:flex;align-items:center;gap:4px;padding:2px 5px 2px ${4 + pad}px;border-radius:4px;cursor:pointer;background:${isSel ? "rgba(250,204,21,0.20)" : "transparent"};border:1px solid ${isSel ? "#fde047" : "transparent"};">
+      const safeName = esc(cellName).replace(/'/g, "\\'");
+      let out = `<div onclick="selectCellInTree(${hIdx}, '${safeName}', false)" style="display:flex;align-items:center;gap:4px;padding:2px 4px 2px ${4 + pad}px;border-radius:4px;cursor:pointer;background:${isSel ? "rgba(250,204,21,0.20)" : "transparent"};border:1px solid ${isSel ? "#fde047" : "transparent"};">
         <span onclick="${hasKids ? `toggleCellNode('${esc(pathKey).replace(/'/g, "\\'")}', event)` : ""}" style="width:12px;text-align:center;color:${hasKids ? "#38bdf8" : "#64748b"};font-family:monospace;">${toggleIcon}</span>
         <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace;color:${isSel ? "#fef08a" : "#e2e8f0"};" title="${esc(cellName)}">${esc(cellName)}<span style="color:#a78bfa;">${countTxt}</span></span>
-        <span class="muted" style="font-size:10px;white-space:nowrap;">${c.instances}i·${c.shapes}s</span>
+        <span class="muted" style="font-size:9.5px;white-space:nowrap;">${c.instances}i</span>
+        <button class="small" style="padding:0 4px;font-size:9.5px;" onclick="descendIntoCell(${hIdx}, '${safeName}', event)" title="이 셀 내부로 진입">진입</button>
       </div>`;
       if (hasKids && !isCol) {
         for (const ch of c.children) {
@@ -5026,6 +5900,94 @@ function renderCellHierarchyTree() {
     html += `</div>`;
   });
   el.innerHTML = html;
+}
+
+// ==================== ADD NEW CELL & SREF PLACEMENT ====================
+function openAddCellModal() {
+  const srcSel = document.getElementById("acSource");
+  if (srcSel) srcSel.value = (selectedShape && selectedShape.shape) ? "selected" : "rect";
+  if (selectedShape && selectedShape.layer) {
+    document.getElementById("acLayer").value = selectedShape.layer.layer ?? 1;
+    document.getElementById("acDt").value = selectedShape.layer.datatype ?? 0;
+  }
+  onAcSourceChange();
+  document.getElementById("addCellModal")?.classList.remove("hidden");
+}
+
+function closeAddCellModal() {
+  document.getElementById("addCellModal")?.classList.add("hidden");
+}
+
+function onAcSourceChange() {
+  const mode = document.getElementById("acSource")?.value || "rect";
+  const row = document.getElementById("acRectRow");
+  if (row) row.style.display = (mode === "rect") ? "grid" : "none";
+}
+
+async function executeAddCell() {
+  const cname = (document.getElementById("acName")?.value || "CUSTOM_CELL_1").trim();
+  const mode = document.getElementById("acSource")?.value || "rect";
+  const layer = parseInt(document.getElementById("acLayer")?.value || "1", 10) || 1;
+  const dt = parseInt(document.getElementById("acDt")?.value || "0", 10) || 0;
+  const ox = parseFloat(document.getElementById("acX")?.value || "0") || 0;
+  const oy = parseFloat(document.getElementById("acY")?.value || "0") || 0;
+  const cols = parseInt(document.getElementById("acCols")?.value || "1", 10) || 1;
+  const rows = parseInt(document.getElementById("acRows")?.value || "1", 10) || 1;
+  const px = parseFloat(document.getElementById("acPx")?.value || "20") || 20;
+  const py = parseFloat(document.getElementById("acPy")?.value || "20") || 20;
+
+  let body = "";
+  if (mode === "selected") {
+    if (!selectedShape || !selectedShape.shape) { alert("선택된 도형이 없습니다. 도형을 먼저 선택하거나 '사각형' 방식을 선택하세요."); return; }
+    const s = selectedShape.shape;
+    const c = getSelectedShapeCenter(s);
+    const pts = [];
+    for (let i = 1; i + 1 < s.length; i += 2) {
+      pts.push((s[i] - c.cx).toFixed(6), (s[i + 1] - c.cy).toFixed(6));
+    }
+    body = pts.join(",") + "\n";
+  } else {
+    const w = parseFloat(document.getElementById("acW")?.value || "10") || 10;
+    const h = parseFloat(document.getElementById("acH")?.value || "10") || 10;
+    const hw = w * 0.5, hh = h * 0.5;
+    body = `${(-hw).toFixed(6)},${(-hh).toFixed(6)},${hw.toFixed(6)},${(-hh).toFixed(6)},${hw.toFixed(6)},${hh.toFixed(6)},${(-hw).toFixed(6)},${hh.toFixed(6)}\n`;
+  }
+
+  const qs = new URLSearchParams({
+    name: cname, layer: String(layer), dt: String(dt),
+    x: String(ox), y: String(oy), cols: String(cols), rows: String(rows),
+    px: String(px), py: String(py)
+  });
+  const resp = await fetch("/api/edit/add-cell?" + qs.toString(), {
+    method: "POST", headers: { "Content-Type": "text/plain" }, body
+  });
+  const data = await resp.json();
+  if (!resp.ok) { alert("Cell 추가 오류: " + (data.error || "failed")); return; }
+  if (data.layers) appendOverlayLayers(data.layers, false);
+
+  // Register custom cell into cellHierarchies so it appears in Cell Display & Depth view!
+  if (data.cell_info) {
+    let customH = cellHierarchies.find(h => h.source_file === "CUSTOM_CELLS");
+    if (!customH) {
+      customH = {
+        source_file: "CUSTOM_CELLS",
+        source_format: "gds",
+        max_depth: 1,
+        roots: ["TOP"],
+        cells: { TOP: { name: "TOP", shapes: 0, instances: 1, children: [], bboxes: [] } }
+      };
+      cellHierarchies.push(customH);
+    }
+    const ci = data.cell_info;
+    customH.cells[ci.name] = { name: ci.name, shapes: ci.shapes, instances: ci.instances, children: [], bboxes: ci.bboxes || [] };
+    const topC = customH.cells["TOP"];
+    const exChild = topC.children.find(ch => ch.name === ci.name);
+    if (exChild) exChild.count += ci.instances;
+    else topC.children.push({ name: ci.name, count: ci.instances });
+    renderCellHierarchyTree();
+  }
+  closeAddCellModal();
+  renderCanvas();
 }
 
 function addMarkerAt(wx, wy, label, type) {
@@ -5997,7 +6959,9 @@ async function commitDrawnPolygon(pts) {
   if (!pts || pts.length < 3) return;
   const flat = [3];
   for (const p of pts) { flat.push(p.x, p.y); }
-  let target = overlayLayers.find(L => L.visible);
+  const selEl = document.getElementById("editActiveLayer");
+  let target = (selEl && selEl.value !== "") ? overlayLayers[Number(selEl.value)] : null;
+  if (!target) target = overlayLayers.find(L => L.visible);
   if (!target) {
     // Create a brand new editable layer on server if canvas is empty
     const body = pts.map(p => `${p.x.toFixed(6)},${p.y.toFixed(6)}`).join(",");
@@ -6010,7 +6974,9 @@ async function commitDrawnPolygon(pts) {
   }
   pushLayerUndo();
   target.shapes.push(flat);
+  selectedShape = { layer: target, shape: flat };
   await syncLayerToServer(target);
+  renderInspectHud();
   renderLayerSidebar();
   recalcDensity();
   renderCanvas();

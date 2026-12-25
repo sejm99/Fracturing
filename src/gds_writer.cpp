@@ -98,9 +98,17 @@ void GdsWriter::write_stream(std::ostream& out,
                              const std::vector<Polygon>& polygons,
                              const std::string& top_cell,
                              double dbu_um) {
+    GdsCellDef top;
+    top.name = top_cell.empty() ? "MASK_STUDIO_TOP" : top_cell;
+    top.polygons = polygons;
+    write_hierarchy_stream(out, {top}, dbu_um);
+}
+
+void GdsWriter::write_hierarchy_stream(std::ostream& out,
+                                       const std::vector<GdsCellDef>& cells,
+                                       double dbu_um) {
     if (dbu_um <= 0.0) dbu_um = 0.001;
     const double inv_dbu = 1.0 / dbu_um;
-    const std::string cell = top_cell.empty() ? "MASK_STUDIO_TOP" : top_cell;
 
     // HEADER (v600), BGNLIB, LIBNAME, UNITS
     write_i16_rec(out, 0x00, 600);
@@ -108,39 +116,50 @@ void GdsWriter::write_stream(std::ostream& out,
     write_str_rec(out, 0x02, "MASK_STUDIO");
 
     uint8_t units_payload[16];
-    encode_ibm_real8(dbu_um, units_payload);          // user unit (um) in DBU
-    encode_ibm_real8(dbu_um * 1e-6, units_payload + 8); // DBU in meters
+    encode_ibm_real8(dbu_um, units_payload);
+    encode_ibm_real8(dbu_um * 1e-6, units_payload + 8);
     write_rec_hdr(out, 20, 0x03, 0x05);
     out.write(reinterpret_cast<const char*>(units_payload), 16);
 
-    // BGNSTR, STRNAME
-    write_timestamps(out, 0x05);
-    write_str_rec(out, 0x06, cell);
+    for (const auto& cell : cells) {
+        const std::string cname = cell.name.empty() ? "MASK_STUDIO_TOP" : cell.name;
+        write_timestamps(out, 0x05); // BGNSTR
+        write_str_rec(out, 0x06, cname); // STRNAME
 
-    // BOUNDARY records
-    for (const auto& poly : polygons) {
-        if (poly.vertices.size() < 3) continue;
-        // GDSII XY record max is 8191 vertices (65532 bytes)
-        const size_t n = std::min<size_t>(poly.vertices.size(), 8190);
-        write_nodata(out, 0x08); // BOUNDARY
-        write_i16_rec(out, 0x0D, poly.layer);
-        write_i16_rec(out, 0x0E, poly.datatype);
+        // BOUNDARY records
+        for (const auto& poly : cell.polygons) {
+            if (poly.vertices.size() < 3) continue;
+            const size_t n = std::min<size_t>(poly.vertices.size(), 8190);
+            write_nodata(out, 0x08); // BOUNDARY
+            write_i16_rec(out, 0x0D, poly.layer);
+            write_i16_rec(out, 0x0E, poly.datatype);
 
-        const uint16_t xy_bytes = static_cast<uint16_t>((n + 1) * 8);
-        write_rec_hdr(out, static_cast<uint16_t>(4 + xy_bytes), 0x10, 0x03);
-        for (size_t i = 0; i < n; ++i) {
-            write_i32(out, static_cast<int32_t>(std::llround(poly.vertices[i].x * inv_dbu)));
-            write_i32(out, static_cast<int32_t>(std::llround(poly.vertices[i].y * inv_dbu)));
+            const uint16_t xy_bytes = static_cast<uint16_t>((n + 1) * 8);
+            write_rec_hdr(out, static_cast<uint16_t>(4 + xy_bytes), 0x10, 0x03);
+            for (size_t i = 0; i < n; ++i) {
+                write_i32(out, static_cast<int32_t>(std::llround(poly.vertices[i].x * inv_dbu)));
+                write_i32(out, static_cast<int32_t>(std::llround(poly.vertices[i].y * inv_dbu)));
+            }
+            write_i32(out, static_cast<int32_t>(std::llround(poly.vertices[0].x * inv_dbu)));
+            write_i32(out, static_cast<int32_t>(std::llround(poly.vertices[0].y * inv_dbu)));
+            write_nodata(out, 0x11); // ENDEL
         }
-        // Close ring by repeating first vertex
-        write_i32(out, static_cast<int32_t>(std::llround(poly.vertices[0].x * inv_dbu)));
-        write_i32(out, static_cast<int32_t>(std::llround(poly.vertices[0].y * inv_dbu)));
-        write_nodata(out, 0x11); // ENDEL
+
+        // SREF records
+        for (const auto& sr : cell.srefs) {
+            if (sr.child_name.empty()) continue;
+            write_nodata(out, 0x0A); // SREF
+            write_str_rec(out, 0x12, sr.child_name); // SNAME
+            write_rec_hdr(out, 4 + 8, 0x10, 0x03); // XY (1 point)
+            write_i32(out, static_cast<int32_t>(std::llround(sr.x_um * inv_dbu)));
+            write_i32(out, static_cast<int32_t>(std::llround(sr.y_um * inv_dbu)));
+            write_nodata(out, 0x11); // ENDEL
+        }
+
+        write_nodata(out, 0x07); // ENDSTR
     }
 
-    // ENDSTR, ENDLIB
-    write_nodata(out, 0x07);
-    write_nodata(out, 0x04);
+    write_nodata(out, 0x04); // ENDLIB
 }
 
 } // namespace fracturing

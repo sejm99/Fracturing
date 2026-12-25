@@ -678,6 +678,34 @@ void test_boolean_xor_and_gds_export() {
     frame.vertices = {{-2, -2}, {12, -2}, {12, 12}, {-2, 12}};
     auto inv = BooleanEngine::compute({frame}, {a}, BoolOp::AMinusB, 1, 0);
     expect_near(inv.total_area_um2, 96.0, 1e-3, "Tone inversion of 10x10 in 14x14 frame must yield 96 um^2");
+
+    // Test multi-cell GDSII hierarchy export (GdsWriter::write_hierarchy_stream) & hierarchy_depth tracking
+    GdsCellDef top_cell;
+    top_cell.name = "H_TOP";
+    top_cell.polygons = {a};
+    top_cell.srefs.push_back(GdsSRefPlacement{"SUB_PATCH", 50.0, 20.0});
+    GdsCellDef sub_cell;
+    sub_cell.name = "SUB_PATCH";
+    Polygon sub_p;
+    sub_p.layer = 2; sub_p.datatype = 0;
+    sub_p.vertices = {{0, 0}, {4, 0}, {4, 5}, {0, 5}}; // 20 um^2
+    sub_cell.polygons = {sub_p};
+
+    std::ostringstream h_out(std::ios::binary);
+    GdsWriter::write_hierarchy_stream(h_out, {top_cell, sub_cell}, 0.001);
+    std::istringstream h_in(h_out.str(), std::ios::binary);
+    GdsLibrary h_lib = GdsReader::read_stream(h_in);
+    expect_true(h_lib.structures.size() == 2, "Multi-cell GDSII should contain 2 structures");
+    FlattenOptions h_fo;
+    h_fo.coordinate_scale = 0.001;
+    auto h_flat = GdsFlattener::flatten(h_lib, h_fo);
+    expect_true(h_flat.size() == 2, "Flattened hierarchy should have 2 polygons");
+    int d0_cnt = 0, d1_cnt = 0;
+    for (const auto& p : h_flat) {
+        if (p.hierarchy_depth == 0) ++d0_cnt;
+        if (p.hierarchy_depth == 1) ++d1_cnt;
+    }
+    expect_true(d0_cnt == 1 && d1_cnt == 1, "Flattened hierarchy must preserve depth 0 (TOP) and depth 1 (SUB_PATCH)");
 }
 
 } // namespace

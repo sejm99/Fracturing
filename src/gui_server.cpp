@@ -354,6 +354,11 @@ std::string session_layers_to_json(const std::vector<SessionLayer*>& layers) {
             }
             oss << "]";
         }
+        oss << "],\"depths\":[";
+        for (size_t i = 0; i < limit; ++i) {
+            if (i) oss << ",";
+            oss << L.polygons_um[i].hierarchy_depth;
+        }
         oss << "],\"truncated\":" << (L.polygons_um.size() > kMaxShapesPerLayer ? "true" : "false") << "}";
     }
     oss << "]}";
@@ -666,16 +671,22 @@ std::string build_gds_hierarchy_json(const GdsLibrary& lib, const std::string& d
     std::vector<std::string> roots = lib.top_cell_names();
     if (roots.empty() && !lib.structures.empty()) roots.push_back(lib.structures.front().name);
 
+    struct CellPlacementBox {
+        CellBBox2D bb;
+        int depth = 0;
+    };
     struct CellStats {
         size_t instances = 0;
-        std::vector<CellBBox2D> bboxes;
+        std::vector<CellPlacementBox> bboxes;
     };
     std::unordered_map<std::string, CellStats> stats;
+    int max_depth_seen = 0;
 
     std::function<void(const std::string&, const Affine2D&, int)> walk = [&](const std::string& name, const Affine2D& tf, int depth) {
         if (depth > 32) return;
         const GdsStructure* st = lib.find_structure(name);
         if (!st) return;
+        if (depth > max_depth_seen) max_depth_seen = depth;
         auto& cs = stats[name];
         cs.instances++;
         const auto& lbb = local_bb[name];
@@ -687,7 +698,7 @@ std::string build_gds_hierarchy_json(const GdsLibrary& lib, const std::string& d
                 auto [wx, wy] = tf.apply(cx, cy);
                 wbb.expand(wx, wy);
             }
-            cs.bboxes.push_back(wbb);
+            cs.bboxes.push_back(CellPlacementBox{wbb, depth});
         }
         for (const auto& sr : st->srefs) {
             Affine2D ctf = tf.compose(make_gds_affine(sr.transform, sr.origin.x * dbu_um, sr.origin.y * dbu_um));
@@ -721,7 +732,7 @@ std::string build_gds_hierarchy_json(const GdsLibrary& lib, const std::string& d
     for (const auto& r : roots) walk(r, Affine2D{}, 0);
 
     std::ostringstream oss;
-    oss << "{\"source_file\":\"" << json_escape(display_name) << "\",\"source_format\":\"gds\",\"roots\":[";
+    oss << "{\"source_file\":\"" << json_escape(display_name) << "\",\"source_format\":\"gds\",\"max_depth\":" << max_depth_seen << ",\"roots\":[";
     for (size_t i = 0; i < roots.size(); ++i) {
         if (i) oss << ",";
         oss << "\"" << json_escape(roots[i]) << "\"";
@@ -749,8 +760,8 @@ std::string build_gds_hierarchy_json(const GdsLibrary& lib, const std::string& d
         oss << "],\"bboxes\":[";
         for (size_t bi = 0; bi < cs.bboxes.size(); ++bi) {
             if (bi) oss << ",";
-            const auto& b = cs.bboxes[bi];
-            oss << "[" << b.min_x << "," << b.min_y << "," << b.max_x << "," << b.max_y << "]";
+            const auto& pb = cs.bboxes[bi];
+            oss << "[" << pb.bb.min_x << "," << pb.bb.min_y << "," << pb.bb.max_x << "," << pb.bb.max_y << "," << pb.depth << "]";
         }
         oss << "]}";
     }
@@ -765,14 +776,14 @@ std::string build_oasis_hierarchy_json(const OasisDocument& doc, const std::stri
     }
     std::string top = doc.top_cell.empty() ? "TOP" : doc.top_cell;
     std::ostringstream oss;
-    oss << "{\"source_file\":\"" << json_escape(display_name) << "\",\"source_format\":\"oasis\","
+    oss << "{\"source_file\":\"" << json_escape(display_name) << "\",\"source_format\":\"oasis\",\"max_depth\":0,"
         << "\"roots\":[\"" << json_escape(top) << "\"],"
         << "\"cells\":{\"" << json_escape(top) << "\":{"
         << "\"name\":\"" << json_escape(top) << "\","
         << "\"shapes\":" << doc.polygons.size() << ","
         << "\"instances\":1,\"children\":[],\"bboxes\":[";
     if (bb.valid) {
-        oss << "[" << bb.min_x << "," << bb.min_y << "," << bb.max_x << "," << bb.max_y << "]";
+        oss << "[" << bb.min_x << "," << bb.min_y << "," << bb.max_x << "," << bb.max_y << ",0]";
     }
     oss << "]}}}";
     return oss.str();
@@ -782,7 +793,8 @@ std::vector<SessionLayer*> load_any_file_to_session(std::vector<SessionLayer>& s
                                                     const std::string& path,
                                                     const std::string& display_name,
                                                     const std::string& format_hint,
-                                                    std::string* out_hierarchy_json = nullptr) {
+                                                    std::string* out_hierarchy_json = nullptr,
+                                                    std::unordered_map<std::string, GdsLibrary>* gds_lib_cache = nullptr) {
     if (out_hierarchy_json) *out_hierarchy_json = "null";
     std::string fmt = format_hint.empty() ? detect_format_by_content(path, display_name) : format_hint;
     if (fmt == "gds") {
@@ -792,6 +804,7 @@ std::vector<SessionLayer*> load_any_file_to_session(std::vector<SessionLayer>& s
         FlattenOptions fo;
         fo.coordinate_scale = dbu_um; // Flatten directly to micrometers
         auto polys = GdsFlattener::flatten(lib, fo);
+        if (gds_lib_cache) (*gds_lib_cache)[display_name] = std::move(lib);
         return append_polygons_by_layer(store, polys, display_name, "gds", dbu_um);
     }
     if (fmt == "oasis") {
@@ -1134,6 +1147,9 @@ int GuiServer::run(const GuiServerOptions& opts) {
 
     std::vector<std::string> download_files;
     std::vector<SessionLayer> session_layers;
+    std::unordered_map<std::string, GdsLibrary> session_gds_libs;
+    std::vector<GdsCellDef> session_custom_cells;
+    std::vector<GdsSRefPlacement> session_custom_srefs;
     std::string url = "http://127.0.0.1:" + std::to_string(bound_port);
 
     std::string app_mode_str = "all";
@@ -1288,7 +1304,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     auto deck = JobDeckParser::parse_text(req.body, dir.empty() ? "." : dir);
                     added = append_job_deck_layers(session_layers, deck, fname);
                 } else {
-                    added = load_any_file_to_session(session_layers, dest.string(), fname, resolved_fmt, &hier_json);
+                    added = load_any_file_to_session(session_layers, dest.string(), fname, resolved_fmt, &hier_json, &session_gds_libs);
                 }
                 std::string payload = session_layers_to_json(added);
                 if (!payload.empty() && payload.back() == '}' && hier_json != "null") {
@@ -1305,7 +1321,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 }
                 std::string fname = std::filesystem::path(fpath).filename().string();
                 std::string hier_json = "null";
-                auto added = load_any_file_to_session(session_layers, fpath, fname, fmt, &hier_json);
+                auto added = load_any_file_to_session(session_layers, fpath, fname, fmt, &hier_json, &session_gds_libs);
                 std::string payload = session_layers_to_json(added);
                 if (!payload.empty() && payload.back() == '}' && hier_json != "null") {
                     payload.pop_back();
@@ -1475,7 +1491,32 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 }
 
                 std::ostringstream gds_stream(std::ios::binary);
-                GdsWriter::write_stream(gds_stream, out_polys, cell_name, 0.001);
+                if (!session_custom_cells.empty()) {
+                    std::vector<GdsCellDef> all_cells;
+                    GdsCellDef top_def;
+                    top_def.name = cell_name;
+                    top_def.polygons = std::move(out_polys);
+                    for (auto sr : session_custom_srefs) {
+                        sr.x_um *= export_scale;
+                        sr.y_um *= export_scale;
+                        top_def.srefs.push_back(std::move(sr));
+                    }
+                    all_cells.push_back(std::move(top_def));
+                    for (auto cd : session_custom_cells) {
+                        if (export_scale != 1.0) {
+                            for (auto& p : cd.polygons) {
+                                for (auto& v : p.vertices) {
+                                    v.x *= export_scale;
+                                    v.y *= export_scale;
+                                }
+                            }
+                        }
+                        all_cells.push_back(std::move(cd));
+                    }
+                    GdsWriter::write_hierarchy_stream(gds_stream, all_cells, 0.001);
+                } else {
+                    GdsWriter::write_stream(gds_stream, out_polys, cell_name, 0.001);
+                }
                 std::string bytes = gds_stream.str();
 
                 if (!save_path.empty()) {
@@ -1779,6 +1820,140 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 session_layers.push_back(std::move(sl));
                 std::vector<SessionLayer*> ptrs = {&session_layers.back()};
                 send_response(client, 200, "OK", "application/json", session_layers_to_json(ptrs));
+            } else if (req.method == "POST" && req.path == "/api/cell-view") {
+                // Descend into a single cell (from loaded GDS library or custom added cells)
+                std::string fname = get_query_param(req.query, "file");
+                std::string cname = get_query_param(req.query, "cell");
+                if (cname.empty()) throw std::runtime_error("Missing cell name");
+                std::vector<SessionLayer> tmp_store;
+                bool found = false;
+                auto lit = session_gds_libs.find(fname);
+                if (lit == session_gds_libs.end()) {
+                    // Fallback: search any loaded GDS library containing this cell
+                    for (auto& kv : session_gds_libs) {
+                        if (kv.second.find_structure(cname)) { lit = session_gds_libs.find(kv.first); break; }
+                    }
+                }
+                if (lit != session_gds_libs.end() && lit->second.find_structure(cname)) {
+                    const auto& lib = lit->second;
+                    double dbu_um = lib.dbu_in_meters > 0.0 ? lib.dbu_in_meters * 1e6 : 0.001;
+                    FlattenOptions fo;
+                    fo.top_cell = cname;
+                    fo.coordinate_scale = dbu_um;
+                    auto polys = GdsFlattener::flatten(lib, fo);
+                    auto ptrs = append_polygons_by_layer(tmp_store, polys, cname, "gds", dbu_um);
+                    send_response(client, 200, "OK", "application/json", session_layers_to_json(ptrs));
+                    found = true;
+                }
+                if (!found) {
+                    for (const auto& cc : session_custom_cells) {
+                        if (cc.name == cname) {
+                            auto ptrs = append_polygons_by_layer(tmp_store, cc.polygons, cname, "gds", 0.001);
+                            send_response(client, 200, "OK", "application/json", session_layers_to_json(ptrs));
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                if (!found) {
+                    send_response(client, 404, "Not Found", "application/json",
+                                  "{\"error\":\"Cell not found in loaded GDS libraries: " + json_escape(cname) + "\"}");
+                }
+            } else if (req.method == "POST" && req.path == "/api/edit/add-cell") {
+                // Create a custom Cell from local polygons (body: one polygon per line x1,y1,x2,y2,...)
+                // and place cols x rows instances at (x, y) with pitch (px, py)
+                auto qp = [&](const char* k) { return get_query_param(req.query, k); };
+                std::string cname = qp("name");
+                if (cname.empty()) cname = "CUSTOM_CELL_" + std::to_string(session_custom_cells.size() + 1);
+                int16_t lay = qp("layer").empty() ? 1 : static_cast<int16_t>(std::stoi(qp("layer")));
+                int16_t dt = qp("dt").empty() ? 0 : static_cast<int16_t>(std::stoi(qp("dt")));
+                double ox = qp("x").empty() ? 0.0 : std::stod(qp("x"));
+                double oy = qp("y").empty() ? 0.0 : std::stod(qp("y"));
+                int cols = qp("cols").empty() ? 1 : std::max(1, std::min(50, std::stoi(qp("cols"))));
+                int rows = qp("rows").empty() ? 1 : std::max(1, std::min(50, std::stoi(qp("rows"))));
+                double px = qp("px").empty() ? 10.0 : std::stod(qp("px"));
+                double py = qp("py").empty() ? 10.0 : std::stod(qp("py"));
+
+                std::vector<Polygon> local_polys;
+                std::istringstream iss(req.body);
+                std::string line;
+                while (std::getline(iss, line)) {
+                    if (line.empty()) continue;
+                    std::vector<double> vals;
+                    std::istringstream lss(line);
+                    std::string tok;
+                    while (std::getline(lss, tok, ',')) {
+                        if (!tok.empty()) vals.push_back(std::stod(tok));
+                    }
+                    if (vals.size() >= 6) {
+                        Polygon p;
+                        p.layer = lay; p.datatype = dt; p.hierarchy_depth = 0;
+                        for (size_t i = 0; i + 1 < vals.size(); i += 2) {
+                            p.vertices.push_back({vals[i], vals[i + 1]});
+                        }
+                        p.normalize();
+                        if (p.vertices.size() >= 3) local_polys.push_back(std::move(p));
+                    }
+                }
+                if (local_polys.empty()) throw std::runtime_error("Cell has no valid polygons");
+
+                // Save/update custom cell definition
+                bool updated_cell = false;
+                for (auto& cc : session_custom_cells) {
+                    if (cc.name == cname) { cc.polygons = local_polys; updated_cell = true; break; }
+                }
+                if (!updated_cell) {
+                    GdsCellDef def;
+                    def.name = cname;
+                    def.polygons = local_polys;
+                    session_custom_cells.push_back(std::move(def));
+                }
+
+                // Compute local bbox & create placed instances at hierarchy_depth = 1
+                BBox2D lbb;
+                for (const auto& p : local_polys) lbb.expand(p.bbox());
+                std::vector<Polygon> placed_polys;
+                std::ostringstream bbox_json;
+                bbox_json << "[";
+                bool first_b = true;
+                for (int r = 0; r < rows; ++r) {
+                    for (int c = 0; c < cols; ++c) {
+                        double tx = ox + c * px;
+                        double ty = oy + r * py;
+                        session_custom_srefs.push_back(GdsSRefPlacement{cname, tx, ty});
+                        if (!first_b) bbox_json << ",";
+                        first_b = false;
+                        bbox_json << "[" << (lbb.min_x + tx) << "," << (lbb.min_y + ty) << ","
+                                  << (lbb.max_x + tx) << "," << (lbb.max_y + ty) << ",1]";
+                        for (auto p : local_polys) {
+                            p.hierarchy_depth = 1;
+                            for (auto& v : p.vertices) { v.x += tx; v.y += ty; }
+                            placed_polys.push_back(std::move(p));
+                        }
+                    }
+                }
+                bbox_json << "]";
+
+                SessionLayer sl;
+                sl.id = session_layers.size();
+                sl.name = "CELL_" + cname + " (L" + std::to_string(lay) + ":" + std::to_string(dt) + ")";
+                sl.source_file = "CUSTOM_CELLS";
+                sl.source_format = "gds";
+                sl.layer = lay;
+                sl.datatype = dt;
+                sl.address_unit_um = 0.001;
+                sl.shape_kinds.assign(placed_polys.size(), 3);
+                sl.polygons_um = std::move(placed_polys);
+                session_layers.push_back(std::move(sl));
+                std::vector<SessionLayer*> ptrs = {&session_layers.back()};
+                std::string payload = session_layers_to_json(ptrs);
+                if (!payload.empty() && payload.back() == '}') {
+                    payload.pop_back();
+                    payload += ",\"cell_info\":{\"name\":\"" + json_escape(cname) + "\",\"shapes\":" +
+                               std::to_string(local_polys.size()) + ",\"instances\":" +
+                               std::to_string(cols * rows) + ",\"bboxes\":" + bbox_json.str() + "}}";
+                }
+                send_response(client, 200, "OK", "application/json", payload);
             } else if (req.method == "POST" && req.path == "/api/export-density") {
                 std::string ids_str = get_query_param(req.query, "ids");
                 int grid_n = 16;

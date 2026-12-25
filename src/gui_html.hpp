@@ -1066,10 +1066,20 @@ function recalcDensity() {
     if (!L.visible) continue;
     for (const s of L.shapes) {
       let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
-      for (let i = 1; i + 1 < s.length; i += 2) {
-        if (s[i] < sx0) sx0 = s[i]; if (s[i] > sx1) sx1 = s[i];
-        if (s[i+1] < sy0) sy0 = s[i+1]; if (s[i+1] > sy1) sy1 = s[i+1];
+      let area2 = 0;
+      const n = (s.length - 1) >> 1;
+      for (let i = 0; i < n; ++i) {
+        const x1 = s[1 + i * 2], y1 = s[2 + i * 2];
+        const j = (i + 1) % n;
+        const x2 = s[1 + j * 2], y2 = s[2 + j * 2];
+        area2 += (x1 * y2 - x2 * y1);
+        if (x1 < sx0) sx0 = x1; if (x1 > sx1) sx1 = x1;
+        if (y1 < sy0) sy0 = y1; if (y1 > sy1) sy1 = y1;
       }
+      const polyArea = Math.abs(area2) * 0.5;
+      const bbArea = Math.max(1e-12, (sx1 - sx0) * (sy1 - sy0));
+      const fillRatio = Math.min(1.0, polyArea / bbArea);
+
       const c0 = Math.max(0, Math.floor((sx0 - bb.minX) / cellW));
       const c1 = Math.min(N - 1, Math.floor((sx1 - bb.minX) / cellW));
       const r0 = Math.max(0, Math.floor((sy0 - bb.minY) / cellH));
@@ -1081,7 +1091,7 @@ function recalcDensity() {
         for (let c = c0; c <= c1; ++c) {
           const cx0 = bb.minX + c * cellW, cx1 = cx0 + cellW;
           const ox = Math.max(0, Math.min(sx1, cx1) - Math.max(sx0, cx0));
-          if (ox > 0) cells[r * N + c] += ox * oy;
+          if (ox > 0) cells[r * N + c] += ox * oy * fillRatio;
         }
       }
     }

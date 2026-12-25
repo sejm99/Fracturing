@@ -684,12 +684,20 @@ int GuiServer::run(const GuiServerOptions& opts) {
         throw std::runtime_error("Failed to create TCP socket");
     }
 
+#ifdef _WIN32
+    int excl = 1;
+    setsockopt(server, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+               reinterpret_cast<const char*>(&excl), sizeof(excl));
+#else
     int opt = 1;
-    setsockopt(server, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&opt), sizeof(opt));
+    setsockopt(server, SOL_SOCKET, SO_REUSEADDR,
+               reinterpret_cast<const char*>(&opt), sizeof(opt));
+#endif
 
     uint16_t bound_port = opts.port;
     bool bound = false;
-    for (int attempt = 0; attempt < 20; ++attempt) {
+    // Try up to 100 consecutive ports starting from opts.port
+    for (int attempt = 0; attempt < 100; ++attempt) {
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -700,15 +708,58 @@ int GuiServer::run(const GuiServerOptions& opts) {
         }
         ++bound_port;
     }
+    // Fallback to OS kernel ephemeral port (port = 0) so unlimited concurrent users never collide
+    if (!bound) {
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        if (bind(server, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
+            sockaddr_in assigned{};
+#ifdef _WIN32
+            int alen = sizeof(assigned);
+#else
+            socklen_t alen = sizeof(assigned);
+#endif
+            if (getsockname(server, reinterpret_cast<sockaddr*>(&assigned), &alen) == 0) {
+                bound_port = ntohs(assigned.sin_port);
+                bound = true;
+            }
+        }
+    }
     if (!bound || listen(server, 16) != 0) {
         close_socket(server);
         throw std::runtime_error("Failed to bind/listen local GUI server");
     }
 
-    const auto session_dir = std::filesystem::temp_directory_path() / "gds2mebes_gui_session";
-    const auto profile_dir = std::filesystem::temp_directory_path() /
-                             ("gds2mebes_app_profile_" + std::to_string(bound_port));
+    // Per-user, per-process, per-port isolated temp directory (multi-user Linux server safe)
+#ifdef _WIN32
+    std::string user_tag = "u" + std::to_string(static_cast<unsigned long>(GetCurrentProcessId()));
+#else
+    std::string user_tag = "u" + std::to_string(static_cast<unsigned long>(getuid())) +
+                           "_p" + std::to_string(static_cast<unsigned long>(getpid()));
+#endif
+    const auto root_tmp = std::filesystem::temp_directory_path() /
+                          ("gds2mebes_" + user_tag + "_" + std::to_string(bound_port));
+    const auto session_dir = root_tmp / "session";
+    const auto profile_dir = root_tmp / "profile";
     std::filesystem::create_directories(session_dir);
+    std::filesystem::create_directories(profile_dir);
+#ifndef _WIN32
+    std::error_code perm_ec;
+    std::filesystem::permissions(root_tmp,
+                                 std::filesystem::perms::owner_all,
+                                 std::filesystem::perm_options::replace, perm_ec);
+#endif
+
+    // RAII cleanup of isolated temp directory on exit
+    struct TempDirGuard {
+        std::filesystem::path dir;
+        ~TempDirGuard() {
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+        }
+    } tmp_guard{root_tmp};
 
     std::vector<std::string> download_files;
     std::vector<SessionLayer> session_layers;
@@ -717,6 +768,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
     std::cout << "==============================================\n"
               << " GDS2MEBES Studio running at: " << url << "\n"
               << " Dedicated App Window mode enabled.\n"
+              << " Isolated session dir: " << root_tmp.string() << "\n"
               << "==============================================\n";
 
     if (opts.open_browser) {

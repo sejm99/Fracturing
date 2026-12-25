@@ -489,10 +489,27 @@ OasisDocument OasisIO::read_stream(std::istream& in) {
                 poly.normalize();
                 if (poly.vertices.size() >= 3) cur_cell->polygons.push_back(std::move(poly));
             }
+        } else if (rec == kRecText) {
+            uint8_t info = r.read_u8();
+            bool has_str = (info & 0x40u) != 0;
+            bool is_ref = (info & 0x20u) != 0;
+            bool has_x = (info & 0x10u) != 0;
+            bool has_y = (info & 0x08u) != 0;
+            bool has_l = (info & 0x01u) != 0;
+            bool has_t = (info & 0x02u) != 0;
+            if (has_str) {
+                if (is_ref) (void)r.read_uint();
+                else (void)r.read_string();
+            }
+            if (has_l) (void)r.read_uint();
+            if (has_t) (void)r.read_uint();
+            if (has_x) (void)r.read_sint();
+            if (has_y) (void)r.read_sint();
+        } else if (rec == kRecPropertyRep) {
+            // Repeats previous property; no payload
         } else if (rec == kRecCBlock) {
             throw std::runtime_error("Compressed OASIS CBLOCK (zlib) is not supported in this build");
         } else {
-            // For unrecognized optional metadata records, stop safely if needed
             throw std::runtime_error("Unsupported OASIS record ID: " + std::to_string(rec));
         }
     }

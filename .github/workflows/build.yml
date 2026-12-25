@@ -17,13 +17,13 @@ jobs:
         include:
           - name: Linux-x64
             os: ubuntu-latest
-            bin_name: gds2mebes
+            ext: ""
           - name: Windows-x64
             os: windows-latest
-            bin_name: gds2mebes.exe
+            ext: ".exe"
           - name: macOS-arm64
             os: macos-latest
-            bin_name: gds2mebes
+            ext: ""
 
     steps:
       - name: Checkout
@@ -38,18 +38,21 @@ jobs:
       - name: Run Tests
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - name: Stage Executable
+      - name: Stage Executables
         shell: bash
         run: |
           mkdir -p dist
-          if [ -f "build/Release/${{ matrix.bin_name }}" ]; then
-            cp "build/Release/${{ matrix.bin_name }}" "dist/${{ matrix.bin_name }}"
-          else
-            cp "build/${{ matrix.bin_name }}" "dist/${{ matrix.bin_name }}"
-          fi
+          for bin in mask_fracture mask_viewer; do
+            fname="${bin}${{ matrix.ext }}"
+            if [ -f "build/Release/${fname}" ]; then
+              cp "build/Release/${fname}" "dist/${fname}"
+            else
+              cp "build/${fname}" "dist/${fname}"
+            fi
+          done
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: gds2mebes-${{ matrix.name }}
-          path: dist/${{ matrix.bin_name }}
+          name: MaskStudio-${{ matrix.name }}
+          path: dist/

@@ -1,4 +1,4 @@
-# Fracturing (`gds2mebes`)
+# Mask Studio (`gds2mebes`)
 
 C++20 기반의 **GDSII → MEBES (Mode 4 / Mode 5)** 마스크 데이터 준비(Mask Data Preparation) Fracturing 도구 및 **멀티 포맷 CAD 뷰어(GDS / OASIS / MEBES / Job Deck)**입니다.
 외부 라이브러리 의존성 없이 **Windows / Linux / macOS**에서 단일 실행 파일로 **GUI / CAD Viewer / Batch / CLI** 모두 사용할 수 있습니다.
@@ -33,25 +33,25 @@ ctest --test-dir build -C Release --output-on-failure
 ## 사용법
 
 ```bash
-# GUI & 멀티 포맷 CAD 뷰어 실행 (Windows에서는 gds2mebes.exe 더블클릭)
-./build/gds2mebes
+# 1) 멀티 포맷 CAD 뷰어 실행 (Windows: mask_viewer.exe 더블클릭)
+./build/mask_viewer
+./build/mask_viewer design.gds
+./build/mask_viewer --view-job ./mebes_out/mask_job.jb
 
-# 특정 파일(GDS / OASIS / MEBES)을 뷰어로 바로 열기
-./build/gds2mebes --view ./mebes_out/MASK_M1_L01.01
+# 2) GDS → MEBES Fracturing 실행 (Windows: mask_fracture.exe 더블클릭)
+./build/mask_fracture
 
-# Job Deck(.jb) 파일을 뷰어로 바로 열기
-./build/gds2mebes --view-job ./mebes_out/mask_job.jb
+# Batch 텍스트 일괄 변환 (CLI)
+./build/mask_fracture --scan design.gds --gen-batch batch.txt
+./build/mask_fracture --batch batch.txt
 
-# Batch 텍스트 일괄 변환
-./build/gds2mebes --scan design.gds --gen-batch batch.txt
-./build/gds2mebes --batch batch.txt
-
-# 칩 면적 & 패턴 덴시티 텍스트 리포트 출력
-./build/gds2mebes --density design.gds --density-out density_report.txt --grid 16
+# 칩 면적 & 패턴 덴시티 텍스트 리포트 출력 (등분 또는 µm 고정 윈도우)
+./build/mask_viewer --density design.gds --density-out density_report.txt --grid 16
+./build/mask_viewer --density design.gds --density-out density_100um.txt --window 100
 ```
 
 ## 만든이 & 저작권 (Author & Copyright)
 
 - **Copyright © DB HiTek Mask팀 서정민 수석** (`sejm21@gmail.com`)
-- **Copyright © DB HiTek Mask Team — Jeongmin Seo, Principal Engineer** (`sejm21@gmail.com`)
+- **Copyright © DB HiTek Mask Team — Jung-Min Seo, Principal Engineer** (`sejm21@gmail.com`)
 

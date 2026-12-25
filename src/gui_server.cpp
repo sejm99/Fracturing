@@ -837,8 +837,27 @@ int GuiServer::run(const GuiServerOptions& opts) {
     std::vector<SessionLayer> session_layers;
     std::string url = "http://127.0.0.1:" + std::to_string(bound_port);
 
+    std::string app_mode_str = "all";
+    std::string app_title = "Mask Studio";
+    if (opts.app_mode == GuiAppMode::ViewerOnly) {
+        app_mode_str = "viewer";
+        app_title = "Mask Studio — Viewer";
+    } else if (opts.app_mode == GuiAppMode::FractureOnly) {
+        app_mode_str = "fracture";
+        app_title = "Mask Studio — Fracturing";
+    }
+
+    std::string index_html(kGuiIndexHtml);
+    {
+        std::string inject = "<script>window.MASK_APP_MODE=\"" + app_mode_str + "\";</script>\n</head>";
+        auto pos = index_html.find("</head>");
+        if (pos != std::string::npos) {
+            index_html.replace(pos, 7, inject);
+        }
+    }
+
     std::cout << "==============================================\n"
-              << " GDS2MEBES Studio running at: " << url << "\n"
+              << " " << app_title << " running at: " << url << "\n"
               << " Dedicated App Window mode enabled.\n"
               << " Isolated session dir: " << root_tmp.string() << "\n"
               << "==============================================\n";
@@ -860,7 +879,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
             }
 
             if (req.method == "GET" && req.path == "/") {
-                send_response(client, 200, "OK", "text/html; charset=utf-8", kGuiIndexHtml);
+                send_response(client, 200, "OK", "text/html; charset=utf-8", index_html);
             } else if (req.method == "POST" && req.path == "/api/upload-gds") {
                 std::string fname = sanitize_filename(get_query_param(req.query, "name"));
                 auto dest = session_dir / fname;

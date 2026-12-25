@@ -20,8 +20,8 @@ namespace {
 
 void print_usage(const char* prog) {
     std::cout
-        << "gds2mebes - GDSII to MEBES (Mode 4/5) Fracturing & Multi-Format CAD Viewer\n"
-        << "Copyright (c) DB HiTek Mask Team — Jeongmin Seo, Principal Engineer (DB HiTek Mask팀 서정민 수석, sejm21@gmail.com)\n\n"
+        << "Mask Studio — Fracturing (mask_fracture) - GDSII to MEBES (Mode 4/5) Fracturing & Batch CLI\n"
+        << "Copyright (c) DB HiTek Mask Team — Jung-Min Seo, Principal Engineer (DB HiTek Mask팀 서정민 수석, sejm21@gmail.com)\n\n"
         << "Usage:\n"
         << "  GUI Mode    : " << prog << " [--gui] [--port 8765] [--no-browser]\n"
         << "                (Launching with no arguments automatically opens the GUI!)\n"
@@ -226,14 +226,16 @@ int run_density_cli(const std::string& file_path, const std::string& out_txt_pat
 
 int main(int argc, char** argv) {
     try {
-        // Launching with no arguments opens the beginner-friendly GUI automatically!
+        // Launching with no arguments opens the Fracturing GUI automatically!
         if (argc < 2) {
             fracturing::GuiServerOptions gui_opts;
+            gui_opts.app_mode = fracturing::GuiAppMode::FractureOnly;
             return fracturing::GuiServer::run(gui_opts);
         }
 
         fracturing::ConversionConfig cfg;
         fracturing::GuiServerOptions gui_opts;
+        gui_opts.app_mode = fracturing::GuiAppMode::FractureOnly;
         bool launch_gui = false;
         std::string inspect_path;
         bool dump_figures = false;
@@ -263,9 +265,11 @@ int main(int argc, char** argv) {
                 launch_gui = true;
             } else if (arg == "--view") {
                 gui_opts.initial_mebes_path = need_value(arg);
+                gui_opts.app_mode = fracturing::GuiAppMode::ViewerOnly;
                 launch_gui = true;
             } else if (arg == "--view-job") {
                 gui_opts.initial_job_deck_path = need_value(arg);
+                gui_opts.app_mode = fracturing::GuiAppMode::ViewerOnly;
                 launch_gui = true;
             } else if (arg == "--density") {
                 density_path = need_value(arg);

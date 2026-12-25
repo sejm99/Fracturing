@@ -41,9 +41,16 @@ target_compile_options(fracturing_lib PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>
 )
 
-add_executable(gds2mebes src/main.cpp)
-target_link_libraries(gds2mebes PRIVATE fracturing_lib)
-target_compile_options(gds2mebes PRIVATE
+add_executable(mask_fracture src/main.cpp)
+target_link_libraries(mask_fracture PRIVATE fracturing_lib)
+target_compile_options(mask_fracture PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>
+    $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>
+)
+
+add_executable(mask_viewer src/viewer_main.cpp)
+target_link_libraries(mask_viewer PRIVATE fracturing_lib)
+target_compile_options(mask_viewer PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>
     $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>
 )

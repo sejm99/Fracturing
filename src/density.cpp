@@ -188,7 +188,7 @@ std::string DensityAnalyzer::format_text_report(const DensityReport& rep) {
     std::ostringstream oss;
     oss << std::fixed;
     oss << "====================================================================\n"
-        << "  GDS2MEBES Studio — Chip Area & Pattern Density Report\n"
+        << "  Mask Studio — Chip Area & Pattern Density Report\n"
         << "====================================================================\n"
         << "Generated (UTC)  : " << now_utc_str() << "\n"
         << "Source           : " << rep.source_name << "\n"

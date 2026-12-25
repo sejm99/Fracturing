@@ -5,9 +5,16 @@
 
 namespace fracturing {
 
+enum class GuiAppMode {
+    All,
+    ViewerOnly,
+    FractureOnly
+};
+
 struct GuiServerOptions {
     uint16_t port = 8765;
     bool open_browser = true;
+    GuiAppMode app_mode = GuiAppMode::All;
     std::string initial_gds_path;
     std::string initial_mebes_path;
     std::string initial_job_deck_path;

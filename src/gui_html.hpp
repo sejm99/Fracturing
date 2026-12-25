@@ -12,7 +12,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GDS2MEBES Studio — Fracturing &amp; Multi-Format CAD Viewer</title>
+<title>Mask Studio — Fracturing &amp; Multi-Format CAD Viewer</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -107,11 +107,12 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   .hidden { display: none !important; }
   .muted { color: var(--muted); font-size: 12px; }
 
-  /* CAD Viewer Layout */
+  /* CAD Viewer Layout & Cross-Dock Tile Grid */
   .viewer-grid { display: grid; grid-template-columns: 1fr 355px; gap: 14px; align-items: stretch; }
   .viewer-grid.layout-right-1 { grid-template-columns: 1fr 355px; }
   .viewer-grid.layout-right-2 { grid-template-columns: 1fr 640px; }
-  .viewer-grid.layout-bottom-grid { grid-template-columns: 1fr; }
+  .viewer-grid.layout-bottom-grid, .viewer-grid.right-empty { grid-template-columns: 1fr; }
+  body.panel-dragging .viewer-grid.right-empty { grid-template-columns: 1fr 220px; }
   @media (max-width: 1200px) { .viewer-grid.layout-right-2 { grid-template-columns: 1fr; } }
   @media (max-width: 1024px) { .viewer-grid, .viewer-grid.layout-right-1 { grid-template-columns: 1fr; } }
   .canvas-box {
@@ -132,23 +133,49 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   .sidebar {
     background: #131c2e; border: 1px solid var(--border); border-radius: 10px;
     padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 700px; overflow-y: auto;
+    transition: border-color 0.15s, background 0.15s;
   }
   .sidebar.grid-tiles {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
     align-content: start; max-height: none; overflow-y: visible;
   }
-  @media (max-width: 720px) { .sidebar.grid-tiles { grid-template-columns: 1fr; } }
+  .sidebar.dock-empty { display: none; }
+  body.panel-dragging .sidebar.dock-empty {
+    display: flex; align-items: center; justify-content: center; min-height: 200px;
+    border: 2px dashed rgba(56,189,248,0.55); background: rgba(56,189,248,0.06);
+  }
+  .dock-bottom {
+    background: #131c2e; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start;
+    transition: border-color 0.15s, background 0.15s, min-height 0.15s;
+  }
+  .dock-bottom.dock-empty {
+    display: flex; align-items: center; justify-content: center;
+    padding: 8px 14px; min-height: 36px;
+    background: rgba(19,28,46,0.45); border: 1.5px dashed rgba(148,163,184,0.32);
+  }
+  body.panel-dragging .dock-bottom.dock-empty {
+    min-height: 78px; border: 2px dashed rgba(56,189,248,0.75); background: rgba(56,189,248,0.09);
+  }
+  .dock-zone.dock-hover {
+    border-color: var(--accent) !important;
+    background: rgba(56,189,248,0.14) !important;
+    box-shadow: 0 0 0 2px rgba(56,189,248,0.35);
+  }
+  .dock-placeholder { color: var(--muted); font-size: 12px; pointer-events: none; user-select: none; }
+  .dock-zone:not(.dock-empty) .dock-placeholder { display: none; }
+  @media (max-width: 720px) { .sidebar.grid-tiles, .dock-bottom { grid-template-columns: 1fr; } }
   .panel-sec {
     background: rgba(15,23,42,0.55); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
     transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
   }
   .panel-sec.dragging { opacity: 0.45; border-style: dashed; }
   .panel-sec.drag-over { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,0.35); }
-  .panel-sec h3 { margin: 0 0 8px; font-size: 12.5px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .panel-sec h3 { margin: 0 0 8px; font-size: 12.5px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; gap: 6px; cursor: grab; }
   .drag-handle {
     cursor: grab; color: var(--muted); padding: 0 4px 0 0; user-select: none; font-size: 13px; letter-spacing: -1px;
   }
-  .drag-handle:active { cursor: grabbing; }
+  .drag-handle:active, .panel-sec h3:active { cursor: grabbing; }
   #navCanvas {
     width: 100%; height: 150px; display: block; background: #050811;
     border: 1px solid var(--border); border-radius: 6px; cursor: crosshair;
@@ -181,8 +208,8 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
 <body>
 <header>
   <h1>
-    <span>GDS2MEBES Studio</span>
-    <span class="badge">GDS · OASIS · MEBES · Job Deck · CAD Viewer</span>
+    <span id="appTitleText">Mask Studio</span>
+    <span id="appBadgeText" class="badge">GDS · OASIS · MEBES · Job Deck · CAD Viewer</span>
   </h1>
   <div class="nav-tabs">
     <button id="navConvert" class="nav-tab active" onclick="switchMainView('convert')">GDS → MEBES 변환</button>
@@ -357,10 +384,11 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
           <button class="danger small" onclick="clearAllOverlayLayers()">전체 비우기</button>
           <div class="row" style="gap:4px;margin-left:4px;padding-left:8px;border-left:1px solid var(--border);">
             <span class="muted" style="font-size:11px;">패널 배치</span>
-            <select id="panelLayoutMode" style="padding:4px 7px;font-size:11.5px;" onchange="setPanelLayout(this.value)" title="패널 배열 방식 변경 (드래그하여 순서 자유 변경 가능)">
+            <select id="panelLayoutMode" style="padding:4px 7px;font-size:11.5px;" onchange="setPanelLayout(this.value)" title="패널 배열 방식 변경 (패널을 우측↔하단으로 자유 드래그 가능)">
               <option value="right-1" selected>우측 1열</option>
               <option value="right-2">우측 바둑판 (2열)</option>
               <option value="bottom-grid">하단 바둑판 (2×2)</option>
+              <option value="custom">사용자 드래그 배치</option>
             </select>
             <button class="small" style="padding:4px 7px;font-size:11px;" onclick="resetPanelLayout()" title="패널 배치 및 순서 초기화">↺ 배치</button>
           </div>
@@ -417,8 +445,9 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- Draggable Dock Panels (1-Col Sidebar or 2x2 Tile Grid) -->
-      <aside id="viewerPanels" class="sidebar">
+      <!-- Right Dock (Draggable Panels) -->
+      <aside id="viewerPanels" class="sidebar dock-zone" data-dock="right">
+        <div class="dock-placeholder">➡ 여기에 놓으면 우측 패널에 배치됩니다</div>
         <!-- Panel 1: Navigation Minimap & Go-To Coordinate -->
         <div class="panel-sec draggable-panel" data-panel-id="nav" draggable="true">
           <h3>
@@ -495,6 +524,11 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
         </div>
       </aside>
     </div>
+
+    <!-- Bottom Tile-Grid Dock (Drop panels here to arrange in a horizontal tile grid below the canvas) -->
+    <section id="dockBottom" class="dock-bottom dock-zone dock-empty" data-dock="bottom">
+      <div class="dock-placeholder">⬇ 우측 패널을 여기로 드래그하면 하단 바둑판으로 배치됩니다</div>
+    </section>
   </div>
 
   <!-- ==================== VIEW 3: BUILT-IN MANUAL ==================== -->
@@ -502,7 +536,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
     <div id="manualKo" style="display:flex;flex-direction:column;gap:16px;">
     <section class="card" style="border-color:rgba(56,189,248,0.4);background:linear-gradient(135deg,#1e293b,#132238);">
       <div class="card-title" style="margin-bottom:8px;">
-        <span style="font-size:18px;">📖 GDS2MEBES Studio 사용 매뉴얼</span>
+        <span style="font-size:18px;">📖 Mask Studio 사용 매뉴얼</span>
         <span class="badge">v1.2 · Cross-Platform (Windows / Linux / macOS)</span>
       </div>
       <div class="row" style="gap:20px;font-size:13.5px;margin-top:6px;">
@@ -790,11 +824,11 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
     <div id="manualEn" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
       <section class="card" style="border-color:rgba(56,189,248,0.4);background:linear-gradient(135deg,#1e293b,#132238);">
         <div class="card-title" style="margin-bottom:8px;">
-          <span style="font-size:18px;">📖 GDS2MEBES Studio User Manual</span>
+          <span style="font-size:18px;">📖 Mask Studio User Manual</span>
           <span class="badge">v1.2 · Cross-Platform (Windows / Linux / macOS)</span>
         </div>
         <div class="row" style="gap:20px;font-size:13.5px;margin-top:6px;">
-          <div><b>Copyright / Author:</b> © DB HiTek Mask Team — Jeongmin Seo, Principal Engineer</div>
+          <div><b>Copyright / Author:</b> © DB HiTek Mask Team — Jung-Min Seo, Principal Engineer</div>
           <div><b>Contact / Email:</b> <a href="mailto:sejm21@gmail.com" style="color:var(--accent);text-decoration:none;">sejm21@gmail.com</a></div>
         </div>
         <div class="muted" style="margin-top:8px;">
@@ -945,7 +979,7 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
 </main>
 
 <footer id="appFooter" style="text-align:center;padding:8px 16px 14px;font-size:11.5px;color:var(--muted);border-top:1px solid rgba(51,65,85,0.45);">
-  Copyright © 2026 DB HiTek Mask팀 서정민 수석 (sejm21@gmail.com) · GDS2MEBES Studio
+  Copyright © 2026 DB HiTek Mask팀 서정민 수석 (sejm21@gmail.com) · Mask Studio
 </footer>
 
 <!-- Save As OASIS (.oas) Modal -->
@@ -2589,64 +2623,147 @@ function navJumpOrigin() {
   renderCanvas();
 }
 
-// Panel Tile-Grid Layout & Drag-and-Drop Reordering
+// Panel Tile-Grid Layout & Cross-Dock (Right <-> Bottom) Drag-and-Drop
 const DEFAULT_PANEL_ORDER = ["nav", "density", "layers", "measurements"];
 
-function setPanelLayout(mode, silent) {
+function getAllDraggablePanelsMap() {
+  const map = {};
+  document.querySelectorAll(".draggable-panel").forEach(el => {
+    map[el.getAttribute("data-panel-id")] = el;
+  });
+  return map;
+}
+
+function syncDockStates(skipSave) {
   const grid = document.getElementById("viewerGrid");
-  const panels = document.getElementById("viewerPanels");
+  const rightDock = document.getElementById("viewerPanels");
+  const bottomDock = document.getElementById("dockBottom");
   const sel = document.getElementById("panelLayoutMode");
-  if (!grid || !panels) return;
-  const valid = ["right-1", "right-2", "bottom-grid"].includes(mode) ? mode : "right-1";
-  grid.classList.remove("layout-right-1", "layout-right-2", "layout-bottom-grid");
-  grid.classList.add("layout-" + valid);
-  panels.classList.toggle("grid-tiles", valid !== "right-1");
-  if (sel) sel.value = valid;
-  if (!silent) {
-    try { localStorage.setItem("gds2mebes_panel_layout", valid); } catch (_) {}
+  if (!grid || !rightDock || !bottomDock) return;
+
+  const rightPanels = Array.from(rightDock.querySelectorAll(".draggable-panel"));
+  const bottomPanels = Array.from(bottomDock.querySelectorAll(".draggable-panel"));
+
+  rightDock.classList.toggle("dock-empty", rightPanels.length === 0);
+  bottomDock.classList.toggle("dock-empty", bottomPanels.length === 0);
+  grid.classList.toggle("right-empty", rightPanels.length === 0);
+
+  if (sel) {
+    if (rightPanels.length === 0 && bottomPanels.length > 0) {
+      sel.value = "bottom-grid";
+    } else if (bottomPanels.length > 0 && rightPanels.length > 0) {
+      sel.value = "custom";
+    } else {
+      sel.value = rightDock.classList.contains("grid-tiles") ? "right-2" : "right-1";
+    }
+  }
+
+  if (!skipSave) {
+    const state = {
+      layout: sel ? sel.value : "right-1",
+      right: rightPanels.map(el => el.getAttribute("data-panel-id")),
+      bottom: bottomPanels.map(el => el.getAttribute("data-panel-id"))
+    };
+    try { localStorage.setItem("gds2mebes_dock_state", JSON.stringify(state)); } catch (_) {}
   }
   setTimeout(() => renderCanvas(), 30);
 }
 
-function applyPanelOrder(order) {
-  const container = document.getElementById("viewerPanels");
-  if (!container || !Array.isArray(order)) return;
-  for (const pid of order) {
-    const el = container.querySelector(`.draggable-panel[data-panel-id="${pid}"]`);
-    if (el) container.appendChild(el);
-  }
-}
+function setPanelLayout(mode, silent) {
+  const grid = document.getElementById("viewerGrid");
+  const rightDock = document.getElementById("viewerPanels");
+  const bottomDock = document.getElementById("dockBottom");
+  if (!grid || !rightDock || !bottomDock) return;
 
-function savePanelOrder() {
-  const container = document.getElementById("viewerPanels");
-  if (!container) return;
-  const order = Array.from(container.querySelectorAll(".draggable-panel"))
-    .map(el => el.getAttribute("data-panel-id"));
-  try { localStorage.setItem("gds2mebes_panel_order", JSON.stringify(order)); } catch (_) {}
+  if (mode === "custom") {
+    syncDockStates(silent);
+    return;
+  }
+
+  const valid = ["right-1", "right-2", "bottom-grid"].includes(mode) ? mode : "right-1";
+  // Collect all panels in current visual order (right first, then bottom)
+  const allPanels = [
+    ...Array.from(rightDock.querySelectorAll(".draggable-panel")),
+    ...Array.from(bottomDock.querySelectorAll(".draggable-panel"))
+  ];
+
+  grid.classList.remove("layout-right-1", "layout-right-2", "layout-bottom-grid");
+  grid.classList.add("layout-" + valid);
+
+  if (valid === "bottom-grid") {
+    rightDock.classList.remove("grid-tiles");
+    allPanels.forEach(p => bottomDock.appendChild(p));
+  } else {
+    rightDock.classList.toggle("grid-tiles", valid === "right-2");
+    allPanels.forEach(p => rightDock.appendChild(p));
+  }
+  syncDockStates(silent);
 }
 
 function resetPanelLayout() {
-  applyPanelOrder(DEFAULT_PANEL_ORDER);
-  savePanelOrder();
+  const rightDock = document.getElementById("viewerPanels");
+  const map = getAllDraggablePanelsMap();
+  DEFAULT_PANEL_ORDER.forEach(pid => {
+    if (map[pid] && rightDock) rightDock.appendChild(map[pid]);
+  });
   setPanelLayout("right-1");
 }
 
 function initPanelDragDrop() {
-  const container = document.getElementById("viewerPanels");
-  if (!container) return;
+  const rightDock = document.getElementById("viewerPanels");
+  const bottomDock = document.getElementById("dockBottom");
+  const grid = document.getElementById("viewerGrid");
+  if (!rightDock || !bottomDock || !grid) return;
 
-  // Restore saved layout & order
+  // Restore saved cross-dock state
   try {
-    const savedLayout = localStorage.getItem("gds2mebes_panel_layout");
-    if (savedLayout) setPanelLayout(savedLayout, true);
-    const savedOrder = JSON.parse(localStorage.getItem("gds2mebes_panel_order") || "null");
-    if (Array.isArray(savedOrder) && savedOrder.length) applyPanelOrder(savedOrder);
-  } catch (_) {}
+    const saved = JSON.parse(localStorage.getItem("gds2mebes_dock_state") || "null");
+    if (saved && (Array.isArray(saved.right) || Array.isArray(saved.bottom))) {
+      const map = getAllDraggablePanelsMap();
+      const placed = new Set();
+      (saved.right || []).forEach(pid => {
+        if (map[pid]) { rightDock.appendChild(map[pid]); placed.add(pid); }
+      });
+      (saved.bottom || []).forEach(pid => {
+        if (map[pid]) { bottomDock.appendChild(map[pid]); placed.add(pid); }
+      });
+      // Ensure any new panels not in saved state are placed in rightDock
+      DEFAULT_PANEL_ORDER.forEach(pid => {
+        if (!placed.has(pid) && map[pid]) rightDock.appendChild(map[pid]);
+      });
+      grid.classList.remove("layout-right-1", "layout-right-2", "layout-bottom-grid");
+      if (saved.layout === "right-2") {
+        grid.classList.add("layout-right-2");
+        rightDock.classList.add("grid-tiles");
+      } else if (saved.layout === "bottom-grid") {
+        grid.classList.add("layout-bottom-grid");
+        rightDock.classList.remove("grid-tiles");
+      } else {
+        grid.classList.add("layout-right-1");
+        rightDock.classList.remove("grid-tiles");
+      }
+      syncDockStates(true);
+    } else {
+      syncDockStates(true);
+    }
+  } catch (_) {
+    syncDockStates(true);
+  }
 
   let draggedEl = null;
-  container.querySelectorAll(".draggable-panel").forEach(panel => {
+  const docks = [rightDock, bottomDock];
+
+  function clearDragVisuals() {
+    document.body.classList.remove("panel-dragging");
+    document.querySelectorAll(".draggable-panel").forEach(p => {
+      p.classList.remove("dragging", "drag-over");
+    });
+    docks.forEach(d => d.classList.remove("dock-hover"));
+  }
+
+  // Bind drag events on every panel
+  document.querySelectorAll(".draggable-panel").forEach(panel => {
     panel.addEventListener("dragstart", e => {
-      // Don't start panel drag when interacting with inputs, selects, buttons, or minimap canvas
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
       if (["INPUT", "SELECT", "BUTTON", "TEXTAREA", "CANVAS"].includes(tag)) {
         e.preventDefault();
@@ -2654,37 +2771,69 @@ function initPanelDragDrop() {
       }
       draggedEl = panel;
       panel.classList.add("dragging");
+      document.body.classList.add("panel-dragging");
       e.dataTransfer.effectAllowed = "move";
       e.dataTransfer.setData("text/plain", panel.getAttribute("data-panel-id") || "");
     });
+
     panel.addEventListener("dragover", e => {
       if (!draggedEl || draggedEl === panel) return;
       e.preventDefault();
+      e.stopPropagation();
       e.dataTransfer.dropEffect = "move";
       panel.classList.add("drag-over");
     });
+
     panel.addEventListener("dragleave", () => {
       panel.classList.remove("drag-over");
     });
+
     panel.addEventListener("drop", e => {
-      e.preventDefault();
-      panel.classList.remove("drag-over");
       if (!draggedEl || draggedEl === panel) return;
-      const items = Array.from(container.querySelectorAll(".draggable-panel"));
-      const fromIdx = items.indexOf(draggedEl);
-      const toIdx = items.indexOf(panel);
-      if (fromIdx < toIdx) {
-        container.insertBefore(draggedEl, panel.nextSibling);
+      e.preventDefault();
+      e.stopPropagation();
+      panel.classList.remove("drag-over");
+      const targetDock = panel.parentElement;
+      if (!targetDock) return;
+      if (draggedEl.parentElement === targetDock) {
+        const items = Array.from(targetDock.querySelectorAll(".draggable-panel"));
+        const fromIdx = items.indexOf(draggedEl);
+        const toIdx = items.indexOf(panel);
+        if (fromIdx < toIdx) targetDock.insertBefore(draggedEl, panel.nextSibling);
+        else targetDock.insertBefore(draggedEl, panel);
       } else {
-        container.insertBefore(draggedEl, panel);
+        targetDock.insertBefore(draggedEl, panel);
       }
-      savePanelOrder();
-      setTimeout(() => renderNavMinimap(), 20);
-    });
-    panel.addEventListener("dragend", () => {
-      if (draggedEl) draggedEl.classList.remove("dragging");
-      container.querySelectorAll(".draggable-panel").forEach(p => p.classList.remove("drag-over"));
+      clearDragVisuals();
       draggedEl = null;
+      syncDockStates(false);
+    });
+
+    panel.addEventListener("dragend", () => {
+      clearDragVisuals();
+      draggedEl = null;
+    });
+  });
+
+  // Bind drop events on both Right Dock and Bottom Dock containers
+  docks.forEach(dock => {
+    dock.addEventListener("dragover", e => {
+      if (!draggedEl) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      dock.classList.add("dock-hover");
+    });
+    dock.addEventListener("dragleave", e => {
+      if (e.target === dock) dock.classList.remove("dock-hover");
+    });
+    dock.addEventListener("drop", e => {
+      if (!draggedEl) return;
+      e.preventDefault();
+      dock.classList.remove("dock-hover");
+      dock.appendChild(draggedEl);
+      clearDragVisuals();
+      draggedEl = null;
+      syncDockStates(false);
     });
   });
 }
@@ -2700,6 +2849,9 @@ const KO_TO_EN = {
   "우측 1열": "Right 1-Col",
   "우측 바둑판 (2열)": "Right Tile Grid (2-Col)",
   "하단 바둑판 (2×2)": "Bottom Tile Grid (2×2)",
+  "사용자 드래그 배치": "Custom Drag Layout",
+  "⬇ 우측 패널을 여기로 드래그하면 하단 바둑판으로 배치됩니다": "⬇ Drag panels here to dock in bottom tile grid",
+  "➡ 여기에 놓으면 우측 패널에 배치됩니다": "➡ Drop here to dock on the right",
   "↺ 배치": "↺ Layout",
   "🧭 네비게이션": "🧭 Navigation",
   "원점": "Origin",
@@ -2709,8 +2861,8 @@ const KO_TO_EN = {
   "GDS → MEBES 변환": "GDS → MEBES Convert",
   "멀티 포맷 CAD 뷰어": "Multi-Format CAD Viewer",
   "📖 사용 매뉴얼": "📖 User Manual",
-  "© DB HiTek Mask팀 서정민 수석 · sejm21@gmail.com": "© DB HiTek Mask Team · Jeongmin Seo, Principal Engineer · sejm21@gmail.com",
-  "Copyright © 2026 DB HiTek Mask팀 서정민 수석 (sejm21@gmail.com) · GDS2MEBES Studio": "Copyright © 2026 DB HiTek Mask Team — Jeongmin Seo, Principal Engineer (sejm21@gmail.com) · GDS2MEBES Studio",
+  "© DB HiTek Mask팀 서정민 수석 · sejm21@gmail.com": "© DB HiTek Mask Team · Jung-Min Seo, Principal Engineer · sejm21@gmail.com",
+  "Copyright © 2026 DB HiTek Mask팀 서정민 수석 (sejm21@gmail.com) · Mask Studio": "Copyright © 2026 DB HiTek Mask Team — Jung-Min Seo, Principal Engineer (sejm21@gmail.com) · Mask Studio",
   "종료": "Exit",
 
   // Converter Step 1
@@ -2905,8 +3057,8 @@ function setLang(lang, silent) {
 
 async function shutdownServer() {
   const msg = (currentLang === "en")
-    ? "Exit GDS2MEBES Studio?"
-    : "GDS2MEBES Studio 프로그램을 종료할까요?";
+    ? "Exit Mask Studio?"
+    : "Mask Studio 프로그램을 종료할까요?";
   if (!confirm(msg)) return;
   try {
     await fetch("/api/shutdown", { method: "POST", keepalive: true });
@@ -2914,8 +3066,8 @@ async function shutdownServer() {
   try { window.open("", "_self"); window.close(); } catch (_) {}
   try { window.close(); } catch (_) {}
   const doneTitle = (currentLang === "en")
-    ? "GDS2MEBES Studio has been terminated."
-    : "GDS2MEBES Studio 프로그램이 종료되었습니다.";
+    ? "Mask Studio has been terminated."
+    : "Mask Studio 프로그램이 종료되었습니다.";
   const doneSub = (currentLang === "en")
     ? "You may close this tab if it did not close automatically."
     : "창이 자동으로 닫히지 않으면 이 탭을 닫아주세요.";
@@ -2940,9 +3092,36 @@ document.getElementById("batchFileInput").addEventListener("change", async e => 
   await applyTextToTable();
 });
 
+function applyAppMode() {
+  const mode = window.MASK_APP_MODE || "all";
+  const titleEl = document.getElementById("appTitleText");
+  const badgeEl = document.getElementById("appBadgeText");
+  const navConv = document.getElementById("navConvert");
+  const navView = document.getElementById("navViewer");
+
+  if (mode === "viewer") {
+    document.title = "Mask Studio — Viewer";
+    if (titleEl) titleEl.textContent = "Mask Studio — Viewer";
+    if (badgeEl) badgeEl.textContent = "GDS · OASIS · MEBES · Job Deck · CAD Viewer";
+    if (navConv) navConv.classList.add("hidden");
+    switchMainView("viewer");
+  } else if (mode === "fracture") {
+    document.title = "Mask Studio — Fracturing";
+    if (titleEl) titleEl.textContent = "Mask Studio — Fracturing";
+    if (badgeEl) badgeEl.textContent = "GDSII → MEBES Mode 4/5 · Batch · Job Deck";
+    if (navView) navView.classList.add("hidden");
+    // Hide viewer-only buttons inside converter
+    document.querySelectorAll('button[onclick*="sendCurrentGdsToViewer"], button[onclick*="openGeneratedJobDeckOverlay"]').forEach(b => {
+      b.classList.add("hidden");
+    });
+    switchMainView("convert");
+  }
+}
+
 (async function init() {
   renderJobs();
   initPanelDragDrop();
+  applyAppMode();
   setLang(currentLang, true);
   try {
     const resp = await fetch("/api/initial-state");

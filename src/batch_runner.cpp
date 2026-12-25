@@ -167,6 +167,8 @@ BatchConfig BatchRunner::parse_batch_text(const std::string& text) {
                 cfg.default_address_unit_um = std::stod(val);
             } else if (key == "scale" || key == "mag" || key == "magnification") {
                 cfg.default_scale = std::stod(val);
+            } else if (key == "bias" || key == "bias_um" || key == "sizing") {
+                cfg.default_bias_um = std::stod(val);
             } else if (key == "mirror_x" || key == "flip_x") {
                 std::string lv = to_lower(val);
                 cfg.mirror_x = (lv == "true" || lv == "1" || lv == "yes" || lv == "on");
@@ -237,6 +239,7 @@ std::string BatchRunner::to_batch_text(const BatchConfig& cfg) {
     oss << "mode = " << static_cast<int>(cfg.default_mode) << "\n"
         << "au = " << cfg.default_address_unit_um << "\n"
         << "scale = " << cfg.default_scale << "\n"
+        << "bias_um = " << cfg.default_bias_um << "\n"
         << "mirror_x = " << (cfg.mirror_x ? "true" : "false") << "\n"
         << "mirror_y = " << (cfg.mirror_y ? "true" : "false") << "\n"
         << "stripe = " << cfg.default_stripe_height << "\n"
@@ -384,6 +387,7 @@ std::vector<BatchJobResult> BatchRunner::run(const BatchConfig& cfg) {
             conv.mode = job.mode.value_or(cfg.default_mode);
             conv.address_unit_um = job.address_unit_um.value_or(cfg.default_address_unit_um);
             conv.scale = cfg.default_scale;
+            conv.bias_um = cfg.default_bias_um;
             conv.mirror_x = cfg.mirror_x;
             conv.mirror_y = cfg.mirror_y;
             conv.stripe_height = job.stripe_height.value_or(cfg.default_stripe_height);

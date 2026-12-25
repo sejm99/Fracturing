@@ -7,6 +7,13 @@
 
 ## [Unreleased]
 
+- **Cadence K2 Viewer & MCD (Mask Composite Design) 핵심 기능 구현**:
+  - **K2 Viewer — 레이어/DB XOR 비교 (`XOR 비교`)**: 두 레이어(예: 원본 GDS vs 변환 MEBES/Job Deck)를 선택해 512/1024/2048 해상도로 픽셀 XOR 검증, `Match %` 산출, 빨강(A만 존재)/마젠타(B만 존재) 차이 오버레이 표시 및 차이 위치 마커 자동 추출(최대 100개)
+  - **K2 Viewer — 마커 / 북마크 / Defect 순회 (`마커 / XOR`)**: 캔버스 `Shift+클릭` 또는 `+ 마커`로 북마크 추가, `◀ / ▶` 이전·다음 마커 순회 점프, `CSV↑ / CSV↓` 마커 좌표 CSV 불러오기/내보내기 지원
+  - **K2 Viewer — 대용량 캔버스 가속 & PNG 캡처**: 화면 밖 도형 **Frustum Culling** + 서브픽셀 LOD 가속 렌더링, 현재 뷰 고화질 **`PNG` 스크린샷** 원클릭 저장
+  - **MCD — 6인치 레티클 프레임 & Step-and-Repeat 컴포저 (`MCD 프레임`)**: 6" 마스크 플레이트(152.4×152.4 mm), Pellicle Keep-Out Zone(110×138 mm), 노광 필드(ASML 4X 104×132 mm / 5X 100×100 mm), Alignment Crosses(±68 mm), `N×M` Die 배열을 캔버스에 오버레이 시각화하고 바로 **MEBES Job Deck(`.jb`)** 생성·다운로드
+  - **MDP Sizing / Bias (`--bias <um>`) & Off-grid QA 사전 검증**: Fracturing 시 폴리곤 확장/축소(±µm) 바이어스(GUI·배치·CLI 모두 지원)와 정수 AU 스냅 전 **Off-grid 꼭짓점 개수 및 최대 오차(nm)** 자동 검출·결과 배지 표시
+  - **RHEL 8 CI 빌드 수정**: `almalinux:8` 기본 리포지토리에 없는 `ninja-build` 대신 `make`로 전환해 Linux RHEL 8 아티팩트 빌드 안정화
 - **Phase 2 — 전문 EDA/CAD 풀스크린 워크벤치 GUI 리디자인**:
   - **엔지니어링 다크 워크벤치 테마**: 전체 폭(`100%`) 고밀도 다크 EDA UI, 이모지 대신 **전용 벡터 SVG 아이콘 툴바** 적용
   - **정밀 CAD 캔버스 기능**: 상단/좌측 **실시간 X/Y 좌표 눈금자(Rulers + 커서 트래커)**, 우하단 **자동 축척 바(Scale Bar)**, **전체 십자선(`십자선[G]`)**

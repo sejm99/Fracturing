@@ -973,6 +973,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     << "\"default_mode\":" << static_cast<int>(cfg.default_mode) << ","
                     << "\"default_au\":" << cfg.default_address_unit_um << ","
                     << "\"default_scale\":" << cfg.default_scale << ","
+                    << "\"default_bias_um\":" << cfg.default_bias_um << ","
                     << "\"mirror_x\":" << (cfg.mirror_x ? "true" : "false") << ","
                     << "\"mirror_y\":" << (cfg.mirror_y ? "true" : "false") << ","
                     << "\"default_stripe\":" << cfg.default_stripe_height << ","
@@ -1018,6 +1019,8 @@ int GuiServer::run(const GuiServerOptions& opts) {
                         << "\"parallelograms\":" << st.parallelograms << ","
                         << "\"trapezoids\":" << st.trapezoids << ","
                         << "\"stripes\":" << h.num_stripes << ","
+                        << "\"offgrid_vertices\":" << r.report.offgrid_vertex_count << ","
+                        << "\"max_offgrid_nm\":" << r.report.max_offgrid_nm << ","
                         << "\"bytes\":" << (static_cast<uint64_t>(h.total_sectors) * kMebesSectorBytes) << ","
                         << "\"valid_mebes_name\":" << (BatchRunner::is_valid_mebes_filename(r.job.output_filename) ? "true" : "false")
                         << "}";

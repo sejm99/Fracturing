@@ -320,6 +320,9 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <option value="2">2X</option>
           </select>
         </label>
+        <label class="field" title="각 엣지당 외곽(+)/내측(-) 바이어스 크기 (µm, 예: 0.005 = +5nm)">Sizing / Bias (µm)
+          <input id="defaultBias" type="number" step="0.001" value="0" />
+        </label>
         <label class="field">반전 (Mirror)
           <select id="defaultMirror">
             <option value="none" selected>없음</option>
@@ -425,6 +428,18 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
           <button class="success" onclick="openExportOasModal()" title="열린 레이어를 OASIS (.oas) 파일로 저장">
             <svg class="svg-ico" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
             <span>다른 이름으로 저장</span>
+          </button>
+          <button onclick="openXorModal()" title="두 레이어/DB 간 실시간 XOR 차이 비교 및 오류 마커 검출 (K2 Viewer)">
+            <svg class="svg-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="11" height="11" rx="1"/><rect x="10" y="10" width="11" height="11" rx="1"/></svg>
+            <span>XOR 비교</span>
+          </button>
+          <button onclick="openMcdModal()" title="6인치 레티클 프레임 · Step-and-Repeat 배열 시각화 및 Job Deck(.jb) 생성 (MCD)">
+            <svg class="svg-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
+            <span>MCD 프레임</span>
+          </button>
+          <button class="small" onclick="captureCanvasPng()" title="현재 CAD 캔버스 화면을 PNG 이미지로 저장">
+            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span>PNG</span>
           </button>
           <button class="danger small" onclick="clearAllOverlayLayers()">전체 비우기</button>
           <div class="row" style="gap:4px;margin-left:4px;padding-left:8px;border-left:1px solid var(--border);">
@@ -550,6 +565,24 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <input id="navGotoY" type="number" step="any" placeholder="0" style="width:70px;padding:2px 5px;font-size:11px;" onkeydown="if(event.key==='Enter') navGotoCoord();" />
             <span class="muted">µm</span>
             <button class="primary small" style="padding:2px 7px;font-size:10.5px;margin-left:auto;" onclick="navGotoCoord()">좌표 이동</button>
+          </div>
+          <!-- Bookmarks & XOR Diff Markers (K2 Viewer style) -->
+          <div style="margin-top:8px;padding-top:7px;border-top:1px solid rgba(38,50,72,0.8);">
+            <div class="row" style="justify-content:space-between;gap:4px;margin-bottom:5px;">
+              <span style="font-size:11px;font-weight:700;color:var(--accent);">마커 / XOR (<span id="markerCountBadge">0</span>)</span>
+              <div class="row" style="gap:3px;">
+                <button class="small" style="padding:1px 5px;font-size:10px;" onclick="addCurrentBookmark()" title="현재 화면 중심을 북마크 마커로 추가 (또는 캔버스 Shift+클릭)">+ 마커</button>
+                <button class="small" style="padding:1px 5px;font-size:10px;" onclick="stepMarker(-1)" title="이전 마커로 이동">◀</button>
+                <button class="small" style="padding:1px 5px;font-size:10px;" onclick="stepMarker(1)" title="다음 마커로 이동">▶</button>
+                <button class="small" style="padding:1px 5px;font-size:10px;" onclick="document.getElementById('markerCsvInput').click()" title="CSV(X,Y,Label) 마커 불러오기">CSV↑</button>
+                <input id="markerCsvInput" type="file" accept=".csv,.txt" class="hidden" onchange="importMarkersCsv(this)" />
+                <button class="small" style="padding:1px 5px;font-size:10px;" onclick="exportMarkersCsv()" title="마커 목록 CSV 내보내기">CSV↓</button>
+                <button class="danger small" style="padding:1px 5px;font-size:10px;" onclick="clearMarkers()" title="마커 및 XOR 초기화">×</button>
+              </div>
+            </div>
+            <div id="markerList" style="display:flex;flex-direction:column;gap:3px;max-height:110px;overflow-y:auto;">
+              <div class="muted" style="font-size:11px;">Shift+클릭 또는 XOR 비교 시 마커가 표시됩니다.</div>
+            </div>
           </div>
         </div>
 
@@ -1154,6 +1187,93 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
   </div>
 </div>
 
+<!-- K2 Viewer Style: Layer / DB XOR Diff Modal -->
+<div id="xorModal" class="modal-bg hidden" onclick="if(event.target===this) closeXorModal()">
+  <div class="modal" style="max-width:520px;">
+    <div class="card-title">
+      <span>XOR 비교 — 레이어 / DB 차이 검증 (K2 Viewer)</span>
+      <button class="small" onclick="closeXorModal()">닫기</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;">
+      <div class="muted">두 레이어(예: 원본 GDS vs 변환 MEBES/Job Deck)를 동일 좌표계에서 XOR 비교해 차이 영역을 빨간색(A만 존재) / 마젠타(B만 존재)로 표시하고 오류 마커 목록을 생성합니다.</div>
+      <label class="field">기준 레이어 A (Reference)
+        <select id="xorLayerA"></select>
+      </label>
+      <label class="field">비교 레이어 B (Target)
+        <select id="xorLayerB"></select>
+      </label>
+      <label class="field">XOR 검증 해상도 (Grid Resolution)
+        <select id="xorResolution">
+          <option value="512">512 × 512 (빠름)</option>
+          <option value="1024" selected>1024 × 1024 (표준 권장)</option>
+          <option value="2048">2048 × 2048 (고정밀)</option>
+        </select>
+      </label>
+      <div id="xorSummaryBox" class="info-bar hidden" style="margin-top:2px;"></div>
+      <div class="row" style="justify-content:space-between;margin-top:4px;">
+        <button class="danger small" onclick="clearXorOverlay()">XOR 오버레이 지우기</button>
+        <div class="row" style="gap:6px;">
+          <button onclick="closeXorModal()">닫기</button>
+          <button class="primary" onclick="runLayerXor()">XOR 비교 실행</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MCD Style: 6-inch Reticle Frame & Step-and-Repeat Job Deck Composer Modal -->
+<div id="mcdModal" class="modal-bg hidden" onclick="if(event.target===this) closeMcdModal()">
+  <div class="modal" style="max-width:560px;">
+    <div class="card-title">
+      <span>MCD 레티클 프레임 &amp; Step-and-Repeat 컴포저</span>
+      <button class="small" onclick="closeMcdModal()">닫기</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;">
+      <div class="muted">6인치 마스크 플레이트(152.4×152.4 mm), Pellicle Keep-Out Zone, 노광 필드 위에 Main Chip N×M 배열을 시각화하고 바로 MEBES Job Deck(.jb)을 생성합니다.</div>
+      <div class="grid-4" style="grid-template-columns:1fr 1fr;">
+        <label class="field">마스크 / 노광기 프리셋
+          <select id="mcdPreset" onchange="applyMcdPreset()">
+            <option value="asml4x" selected>6" Mask — ASML 4X (104×132 mm)</option>
+            <option value="step5x">6" Mask — 5X Stepper (100×100 mm)</option>
+          </select>
+        </label>
+        <label class="field">패턴 파일명 (12.2 MEBES)
+          <input id="mcdPatternFile" type="text" value="MASK_CHIP_01.01" />
+        </label>
+        <label class="field">배열 열 수 (Cols N)
+          <input id="mcdCols" type="number" min="1" max="50" value="3" />
+        </label>
+        <label class="field">배열 행 수 (Rows M)
+          <input id="mcdRows" type="number" min="1" max="50" value="4" />
+        </label>
+        <label class="field">Pitch X (µm, 0=칩 폭 자동)
+          <input id="mcdPitchX" type="number" step="any" value="20000" />
+        </label>
+        <label class="field">Pitch Y (µm, 0=칩 높이 자동)
+          <input id="mcdPitchY" type="number" step="any" value="25000" />
+        </label>
+        <label class="field">배열 중심 오프셋 X (µm)
+          <input id="mcdOffsetX" type="number" step="any" value="0" />
+        </label>
+        <label class="field">배열 중심 오프셋 Y (µm)
+          <input id="mcdOffsetY" type="number" step="any" value="0" />
+        </label>
+      </div>
+      <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+        <input id="mcdShowFrame" type="checkbox" checked />
+        <span>캔버스에 6인치 레티클 · Pellicle · 노광필드 · Die 배열 오버레이 표시</span>
+      </label>
+      <div class="row" style="justify-content:space-between;margin-top:4px;">
+        <button class="small" onclick="autoFillMcdPitchFromViewer()">열린 칩 크기로 Pitch 자동 맞춤</button>
+        <div class="row" style="gap:6px;">
+          <button class="primary" onclick="applyMcdOverlay()">캔버스에 적용</button>
+          <button class="success" onclick="exportMcdJobDeck()">Job Deck (.jb) 생성</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 // ==================== COMMON & CONVERTER ====================
 let currentGdsPath = "";
@@ -1253,6 +1373,7 @@ function buildBatchTextFromUI() {
   lines.push(`mode = ${document.getElementById("defaultMode").value}`);
   lines.push(`au = ${document.getElementById("defaultAu").value}`);
   lines.push(`scale = ${document.getElementById("defaultScale").value}`);
+  lines.push(`bias_um = ${document.getElementById("defaultBias").value || "0"}`);
   const mir = document.getElementById("defaultMirror").value;
   lines.push(`mirror_x = ${mir === "x" || mir === "xy" ? "true" : "false"}`);
   lines.push(`mirror_y = ${mir === "y" || mir === "xy" ? "true" : "false"}`);
@@ -1281,6 +1402,7 @@ async function applyTextToTable() {
   document.getElementById("defaultMode").value = String(data.default_mode || 5);
   document.getElementById("defaultAu").value = String(data.default_au || 0.001);
   if (data.default_scale) document.getElementById("defaultScale").value = String(data.default_scale);
+  if (data.default_bias_um !== undefined) document.getElementById("defaultBias").value = String(data.default_bias_um);
   document.getElementById("defaultMirror").value =
     (data.mirror_x && data.mirror_y) ? "xy" : (data.mirror_x ? "x" : (data.mirror_y ? "y" : "none"));
   document.getElementById("defaultStripe").value = String(data.default_stripe || 1024);
@@ -1379,19 +1501,25 @@ async function runBatch() {
     const okCount = data.results.filter(r => r.success).length;
     document.getElementById("runStatus").textContent = `완료: ${okCount}/${data.results.length} 성공 (Job Deck: ${lastJobDeckPath})`;
     document.getElementById("resultsWrap").classList.remove("hidden");
-    document.getElementById("resultsBody").innerHTML = data.results.map(r => `
+    const isFracOnly = (window.MASK_APP_MODE === "fracture");
+    document.getElementById("resultsBody").innerHTML = data.results.map(r => {
+      const ogBadge = !r.success ? '' : (r.offgrid_vertices > 0
+        ? `<span class="status-warn" title="AU 정수 격자 외 꼭짓점 검출 (자동 반올림 처리)">[Off-grid: ${r.offgrid_vertices}pts / max ${Number(r.max_offgrid_nm || 0).toFixed(2)}nm]</span>`
+        : `<span class="status-ok" style="font-size:10.5px;">[On-grid]</span>`);
+      return `
       <tr>
         <td>${r.success ? '<span class="status-ok">성공</span>' : '<span class="status-err">실패</span>'}</td>
         <td><code>${esc(r.layer_spec)}</code></td>
-        <td>${esc(r.output_path)} ${r.valid_mebes_name ? '<span class="status-ok" style="font-size:11px;">[12.2]</span>' : ''}</td>
+        <td>${esc(r.output_path)} ${r.valid_mebes_name ? '<span class="status-ok" style="font-size:11px;">[12.2]</span>' : ''} ${ogBadge}</td>
         <td>${r.success ? `${r.total_figures} (${r.rectangles}/${r.parallelograms}/${r.trapezoids})` : esc(r.error)}</td>
         <td>${r.success ? r.stripes : '-'}</td>
         <td>${r.success ? (r.bytes.toLocaleString() + ' B') : '-'}</td>
         <td>${r.success ? `
-          <button class="primary small" onclick="addResultToViewer(${r.download_id})">+ 뷰어 오버랩</button>
+          ${isFracOnly ? '' : `<button class="primary small" onclick="addResultToViewer(${r.download_id})">+ 뷰어 오버랩</button>`}
           <a href="/api/download?id=${r.download_id}" style="margin-left:4px;"><button class="small">다운로드</button></a>
         ` : '-'}</td>
-      </tr>`).join("");
+      </tr>`;
+    }).join("");
   } finally { btn.disabled = false; }
 }
 
@@ -2169,14 +2297,32 @@ function renderCanvas() {
   const showStripes = document.getElementById("optStripes").checked;
   const typeColors = ["#38bdf8", "#4ade80", "#fb923c", "#a78bfa"];
 
+  // Viewport world bounds for Frustum Culling & LOD
+  const [vpMinX, vpMaxY] = screenToWorld(0, 0);
+  const [vpMaxX, vpMinY] = screenToWorld(w, h);
+  const minLodUm = 0.35 / Math.max(1e-9, cam.scale);
+
   // Render all visible overlay layers
   for (const L of overlayLayers) {
     if (!L.visible) continue;
+    if (L.bbox_um && (L.bbox_um[2] < vpMinX || L.bbox_um[0] > vpMaxX || L.bbox_um[3] < vpMinY || L.bbox_um[1] > vpMaxY)) {
+      continue;
+    }
     const baseHex = L.color || "#38bdf8";
     const fillCol = hexToRgba(baseHex, L.opacity);
 
     for (const s of L.shapes) {
       if (s.length < 7) continue;
+      // Fast per-shape bbox frustum cull & sub-pixel LOD
+      let bx0 = s[1], bx1 = s[1], by0 = s[2], by1 = s[2];
+      for (let i = 3; i + 1 < s.length; i += 2) {
+        const vx = s[i], vy = s[i + 1];
+        if (vx < bx0) bx0 = vx; else if (vx > bx1) bx1 = vx;
+        if (vy < by0) by0 = vy; else if (vy > by1) by1 = vy;
+      }
+      if (bx1 < vpMinX || bx0 > vpMaxX || by1 < vpMinY || by0 > vpMaxY) continue;
+      if ((bx1 - bx0) < minLodUm && (by1 - by0) < minLodUm) continue;
+
       const kind = s[0];
       ctx.beginPath();
       const [sx0, sy0] = worldToScreen(s[1], s[2]);
@@ -2321,6 +2467,110 @@ function renderCanvas() {
     const lbl = isZoomOut ? "🔎 축소 (Zoom Out)" : "🔍 확대 (Zoom In)";
     ctx.fillStyle = isZoomOut ? "#fed7aa" : "#bae6fd";
     ctx.fillText(lbl, x + 6, Math.max(14, y - 5));
+    ctx.restore();
+  }
+
+  // MCD 6-inch Reticle Frame, Pellicle Keep-Out Zone, Exposure Field & Die Array
+  if (typeof mcdConfig !== "undefined" && mcdConfig.showFrame) {
+    ctx.save();
+    const drawWorldRect = (x0, y0, x1, y1, stroke, dash, lw, label, labelColor) => {
+      const [sx0, sy1] = worldToScreen(x0, y1);
+      const [sx1, sy0] = worldToScreen(x1, y0);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.setLineDash(dash || []);
+      ctx.strokeRect(sx0, sy1, sx1 - sx0, sy0 - sy1);
+      if (label) {
+        ctx.setLineDash([]);
+        ctx.fillStyle = labelColor || stroke;
+        ctx.font = "11px ui-monospace, monospace";
+        ctx.fillText(label, sx0 + 6, sy1 + 14);
+      }
+    };
+    // 1. 6-inch Mask Plate (152.4 x 152.4 mm = 152400 x 152400 um)
+    drawWorldRect(-76200, -76200, 76200, 76200, "rgba(148,163,184,0.7)", [8, 5], 1.5, '6" Mask Plate (152.4×152.4 mm)', "#cbd5e1");
+    // 2. Pellicle Keep-Out Zone (110 x 138 mm)
+    drawWorldRect(-55000, -69000, 55000, 69000, "rgba(251,191,36,0.75)", [6, 4], 1.3, "Pellicle Keep-Out (110×138 mm)", "#fde68a");
+    // 3. Scanner Exposure Field (ASML 4X: 104x132 mm, 5X: 100x100 mm)
+    const fw = mcdConfig.fieldW * 0.5, fh = mcdConfig.fieldH * 0.5;
+    drawWorldRect(-fw, -fh, fw, fh, "rgba(56,189,248,0.8)", [4, 3], 1.4, mcdConfig.fieldLabel, "#7dd3fc");
+
+    // 4. Reticle Alignment Crosses (±68 mm)
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(74,222,128,0.85)";
+    ctx.lineWidth = 1.4;
+    for (const [ax, ay] of [[-68000, 0], [68000, 0], [0, -68000], [0, 68000]]) {
+      const [sx, sy] = worldToScreen(ax, ay);
+      ctx.beginPath();
+      ctx.moveTo(sx - 7, sy); ctx.lineTo(sx + 7, sy);
+      ctx.moveTo(sx, sy - 7); ctx.lineTo(sx, sy + 7);
+      ctx.stroke();
+    }
+
+    // 5. Step-and-Repeat Die Array (Cols x Rows)
+    const cols = Math.max(1, mcdConfig.cols | 0);
+    const rows = Math.max(1, mcdConfig.rows | 0);
+    const px = Math.max(1, mcdConfig.pitchX);
+    const py = Math.max(1, mcdConfig.pitchY);
+    const totW = cols * px, totH = rows * py;
+    const startX = mcdConfig.offsetX - totW * 0.5;
+    const startY = mcdConfig.offsetY - totH * 0.5;
+    ctx.strokeStyle = "rgba(167,139,250,0.85)";
+    ctx.fillStyle = "rgba(167,139,250,0.06)";
+    ctx.lineWidth = 1.1;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const dx0 = startX + c * px, dy0 = startY + r * py;
+        const [sx0, sy1] = worldToScreen(dx0, dy0 + py);
+        const [sx1, sy0] = worldToScreen(dx0 + px, dy0);
+        const rw = sx1 - sx0, rh = sy0 - sy1;
+        ctx.fillRect(sx0, sy1, rw, rh);
+        ctx.strokeRect(sx0, sy1, rw, rh);
+        if (rw > 34 && rh > 16) {
+          ctx.fillStyle = "#ddd6fe";
+          ctx.font = "10px ui-monospace, monospace";
+          ctx.fillText(`(${c + 1},${r + 1})`, sx0 + 4, sy1 + 12);
+          ctx.fillStyle = "rgba(167,139,250,0.06)";
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  // K2 Viewer XOR Diff Overlay
+  if (typeof xorOverlay !== "undefined" && xorOverlay && xorOverlay.canvas) {
+    const b = xorOverlay.bbox;
+    const [sx0, sy1] = worldToScreen(b[0], b[3]);
+    const [sx1, sy0] = worldToScreen(b[2], b[1]);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(xorOverlay.canvas, sx0, sy1, sx1 - sx0, sy0 - sy1);
+    ctx.restore();
+  }
+
+  // K2 Viewer Bookmarks & XOR Diff Markers
+  if (typeof viewerMarkers !== "undefined" && viewerMarkers.length) {
+    ctx.save();
+    for (let i = 0; i < viewerMarkers.length; i++) {
+      const m = viewerMarkers[i];
+      const [sx, sy] = worldToScreen(m.x, m.y);
+      if (sx < -20 || sx > w + 20 || sy < -20 || sy > h + 20) continue;
+      const isAct = (i === activeMarkerIdx);
+      const col = (m.type === "xor") ? "#f43f5e" : "#facc15";
+      ctx.strokeStyle = isAct ? "#38bdf8" : col;
+      ctx.lineWidth = isAct ? 2.4 : 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, isAct ? 9 : 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx - 10, sy); ctx.lineTo(sx + 10, sy);
+      ctx.moveTo(sx, sy - 10); ctx.lineTo(sx, sy + 10);
+      ctx.stroke();
+      ctx.fillStyle = isAct ? "#bae6fd" : col;
+      ctx.font = "10.5px ui-monospace, monospace";
+      const tag = (m.type === "xor" ? "D" : "M") + (i + 1);
+      ctx.fillText(tag, sx + 9, sy - 6);
+    }
     ctx.restore();
   }
 
@@ -2566,6 +2816,12 @@ canvas.addEventListener("mousedown", e => {
     return;
   }
   if (e.button !== 0) return;
+
+  // Shift+Click drops a K2 Viewer Bookmark Marker
+  if (e.shiftKey) {
+    addMarkerAt(wx, wy, "", "bookmark");
+    return;
+  }
 
   // Shape Inspector [Q] or Alt+Click in any tool
   if (activeTool === "inspect" || e.altKey) {
@@ -3189,12 +3445,418 @@ function initPanelDragDrop() {
   });
 }
 
+// ==================== K2 VIEWER: XOR, MARKERS & PNG ====================
+let xorOverlay = null;
+let viewerMarkers = [];
+let activeMarkerIdx = -1;
+
+function openXorModal() {
+  if (overlayLayers.length < 2) {
+    alert((typeof currentLang !== "undefined" && currentLang === "en")
+      ? "Please open at least 2 layers (e.g., GDS + MEBES) to run XOR comparison."
+      : "XOR 비교를 위해 최소 2개 이상의 레이어(예: GDS + MEBES)를 먼저 열어주세요.");
+    return;
+  }
+  const selA = document.getElementById("xorLayerA");
+  const selB = document.getElementById("xorLayerB");
+  if (!selA || !selB) return;
+  const opts = overlayLayers.map((L, i) => {
+    const label = `[#${i + 1}] ${L.source_file || L.name} — L${L.layer}:${L.datatype} (${L.format || ""})`;
+    return `<option value="${i}">${esc(label)}</option>`;
+  }).join("");
+  selA.innerHTML = opts;
+  selB.innerHTML = opts;
+  selA.value = "0";
+  selB.value = String(Math.min(1, overlayLayers.length - 1));
+  const box = document.getElementById("xorSummaryBox");
+  if (box) box.classList.add("hidden");
+  document.getElementById("xorModal")?.classList.remove("hidden");
+}
+
+function closeXorModal() {
+  document.getElementById("xorModal")?.classList.add("hidden");
+}
+
+function clearXorOverlay() {
+  xorOverlay = null;
+  viewerMarkers = viewerMarkers.filter(m => m.type !== "xor");
+  if (activeMarkerIdx >= viewerMarkers.length) activeMarkerIdx = viewerMarkers.length - 1;
+  renderMarkerList();
+  renderCanvas();
+  const box = document.getElementById("xorSummaryBox");
+  if (box) box.classList.add("hidden");
+}
+
+function rasterizeLayerOffscreen(L, bbox, res) {
+  const c = document.createElement("canvas");
+  c.width = res;
+  c.height = res;
+  const g = c.getContext("2d");
+  const bw = Math.max(1e-6, bbox[2] - bbox[0]);
+  const bh = Math.max(1e-6, bbox[3] - bbox[1]);
+  const sx = res / bw;
+  const sy = res / bh;
+  g.fillStyle = "#ffffff";
+  for (const s of (L.shapes || [])) {
+    if (s.length < 7) continue;
+    g.beginPath();
+    g.moveTo((s[1] - bbox[0]) * sx, res - (s[2] - bbox[1]) * sy);
+    for (let i = 3; i + 1 < s.length; i += 2) {
+      g.lineTo((s[i] - bbox[0]) * sx, res - (s[i + 1] - bbox[1]) * sy);
+    }
+    g.closePath();
+    g.fill();
+  }
+  return g.getImageData(0, 0, res, res).data;
+}
+
+function runLayerXor() {
+  const idxA = parseInt(document.getElementById("xorLayerA")?.value || "0", 10);
+  const idxB = parseInt(document.getElementById("xorLayerB")?.value || "1", 10);
+  const res = parseInt(document.getElementById("xorResolution")?.value || "1024", 10);
+  const LA = overlayLayers[idxA], LB = overlayLayers[idxB];
+  if (!LA || !LB) return;
+
+  const bA = LA.bbox_um || [0, 0, 1, 1];
+  const bB = LB.bbox_um || [0, 0, 1, 1];
+  const minX = Math.min(bA[0], bB[0]), minY = Math.min(bA[1], bB[1]);
+  const maxX = Math.max(bA[2], bB[2]), maxY = Math.max(bA[3], bB[3]);
+  const padX = Math.max(1e-4, (maxX - minX) * 0.01);
+  const padY = Math.max(1e-4, (maxY - minY) * 0.01);
+  const bbox = [minX - padX, minY - padY, maxX + padX, maxY + padY];
+
+  const dataA = rasterizeLayerOffscreen(LA, bbox, res);
+  const dataB = rasterizeLayerOffscreen(LB, bbox, res);
+
+  const outCanvas = document.createElement("canvas");
+  outCanvas.width = res;
+  outCanvas.height = res;
+  const outCtx = outCanvas.getContext("2d");
+  const outImg = outCtx.createImageData(res, res);
+  const out = outImg.data;
+
+  let both = 0, aOnly = 0, bOnly = 0;
+  const bucketN = 32;
+  const buckets = new Map();
+  const bw = bbox[2] - bbox[0], bh = bbox[3] - bbox[1];
+
+  for (let py = 0; py < res; py++) {
+    for (let px = 0; px < res; px++) {
+      const p = (py * res + px) * 4;
+      const onA = dataA[p + 3] > 64;
+      const onB = dataB[p + 3] > 64;
+      if (onA && onB) {
+        both++;
+      } else if (onA && !onB) {
+        aOnly++;
+        out[p] = 244; out[p + 1] = 63; out[p + 2] = 94; out[p + 3] = 230; // Red
+        const bk = ((py * bucketN / res) | 0) * bucketN + ((px * bucketN / res) | 0);
+        if (!buckets.has(bk)) buckets.set(bk, { px, py, kind: "A-only" });
+      } else if (!onA && onB) {
+        bOnly++;
+        out[p] = 217; out[p + 1] = 70; out[p + 2] = 239; out[p + 3] = 230; // Magenta
+        const bk = ((py * bucketN / res) | 0) * bucketN + ((px * bucketN / res) | 0);
+        if (!buckets.has(bk)) buckets.set(bk, { px, py, kind: "B-only" });
+      }
+    }
+  }
+  outCtx.putImageData(outImg, 0, 0);
+  xorOverlay = { canvas: outCanvas, bbox, res, both, aOnly, bOnly };
+
+  // Replace previous XOR markers with newly found diff clusters (max 100)
+  viewerMarkers = viewerMarkers.filter(m => m.type !== "xor");
+  let added = 0;
+  for (const [, v] of buckets) {
+    if (added >= 100) break;
+    const wx = bbox[0] + (v.px + 0.5) / res * bw;
+    const wy = bbox[1] + (res - 0.5 - v.py) / res * bh;
+    viewerMarkers.push({ x: wx, y: wy, label: `XOR ${v.kind}`, type: "xor" });
+    added++;
+  }
+  if (added > 0) activeMarkerIdx = viewerMarkers.length - added;
+  renderMarkerList();
+
+  const union = both + aOnly + bOnly;
+  const matchPct = union > 0 ? (both / union * 100.0) : 100.0;
+  const box = document.getElementById("xorSummaryBox");
+  if (box) {
+    box.innerHTML = `
+      <span class="badge ${aOnly + bOnly === 0 ? "ok" : "warn"}">Match: ${matchPct.toFixed(3)}%</span>
+      <span>A만 존재(빨강): <b>${aOnly.toLocaleString()} px</b></span>
+      <span>B만 존재(마젠타): <b>${bOnly.toLocaleString()} px</b></span>
+      <span>차이 마커: <b>${added}개</b></span>`;
+    box.classList.remove("hidden");
+  }
+  renderCanvas();
+}
+
+function addMarkerAt(wx, wy, label, type) {
+  const idx = viewerMarkers.length + 1;
+  const lbl = label || (type === "xor" ? `XOR #${idx}` : `Bookmark #${idx}`);
+  viewerMarkers.push({ x: wx, y: wy, label: lbl, type: type || "bookmark" });
+  activeMarkerIdx = viewerMarkers.length - 1;
+  renderMarkerList();
+  renderCanvas();
+}
+
+function addCurrentBookmark() {
+  const rect = canvas.getBoundingClientRect();
+  const [wx, wy] = screenToWorld(rect.width * 0.5, rect.height * 0.5);
+  addMarkerAt(wx, wy, "", "bookmark");
+}
+
+function renderMarkerList() {
+  const badge = document.getElementById("markerCountBadge");
+  if (badge) badge.textContent = String(viewerMarkers.length);
+  const el = document.getElementById("markerList");
+  if (!el) return;
+  if (!viewerMarkers.length) {
+    el.innerHTML = `<div class="muted" style="font-size:11px;">Shift+클릭 또는 XOR 비교 시 마커가 표시됩니다.</div>`;
+    return;
+  }
+  el.innerHTML = viewerMarkers.map((m, i) => {
+    const isAct = (i === activeMarkerIdx);
+    const tag = (m.type === "xor" ? "D" : "M") + (i + 1);
+    const col = m.type === "xor" ? "#f43f5e" : "#facc15";
+    return `<div onclick="jumpToMarker(${i})" style="display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:4px;cursor:pointer;font-size:11px;background:${isAct ? "rgba(56,189,248,0.18)" : "#0d1322"};border:1px solid ${isAct ? "#38bdf8" : "rgba(38,50,72,0.7)"};">
+      <b style="color:${col};font-family:monospace;">${tag}</b>
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.label)}</span>
+      <span class="muted" style="font-family:monospace;font-size:10px;">(${m.x.toFixed(1)}, ${m.y.toFixed(1)})</span>
+    </div>`;
+  }).join("");
+}
+
+function jumpToMarker(idx) {
+  if (idx < 0 || idx >= viewerMarkers.length) return;
+  activeMarkerIdx = idx;
+  const m = viewerMarkers[idx];
+  const rect = canvas.getBoundingClientRect();
+  cam.x = rect.width * 0.5 - m.x * cam.scale;
+  cam.y = rect.height * 0.5 + m.y * cam.scale;
+  const gx = document.getElementById("navGotoX"), gy = document.getElementById("navGotoY");
+  if (gx) gx.value = m.x.toFixed(3);
+  if (gy) gy.value = m.y.toFixed(3);
+  renderMarkerList();
+  renderCanvas();
+}
+
+function stepMarker(delta) {
+  if (!viewerMarkers.length) return;
+  const next = (activeMarkerIdx < 0) ? 0 : (activeMarkerIdx + delta + viewerMarkers.length) % viewerMarkers.length;
+  jumpToMarker(next);
+}
+
+function clearMarkers() {
+  viewerMarkers = [];
+  activeMarkerIdx = -1;
+  xorOverlay = null;
+  renderMarkerList();
+  renderCanvas();
+}
+
+function exportMarkersCsv() {
+  if (!viewerMarkers.length) {
+    alert("내보낼 마커가 없습니다.");
+    return;
+  }
+  const lines = ["x_um,y_um,type,label"];
+  for (const m of viewerMarkers) {
+    const safeLabel = String(m.label || "").replace(/"/g, '""');
+    lines.push(`${m.x.toFixed(4)},${m.y.toFixed(4)},${m.type || "bookmark"},"${safeLabel}"`);
+  }
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "mask_studio_markers.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function importMarkersCsv(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const lines = String(reader.result || "").split(/\r?\n/);
+    let added = 0;
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#") || line.toLowerCase().startsWith("x")) continue;
+      const parts = line.split(",");
+      if (parts.length < 2) continue;
+      const x = parseFloat(parts[0]), y = parseFloat(parts[1]);
+      if (!isFinite(x) || !isFinite(y)) continue;
+      const type = (parts[2] && parts[2].trim().toLowerCase() === "xor") ? "xor" : "bookmark";
+      const label = (parts.slice(3).join(",") || parts[2] || `CSV #${added + 1}`).replace(/^"|"$/g, "").trim();
+      viewerMarkers.push({ x, y, label, type });
+      added++;
+    }
+    if (added > 0) {
+      activeMarkerIdx = viewerMarkers.length - added;
+      renderMarkerList();
+      jumpToMarker(activeMarkerIdx);
+    }
+    input.value = "";
+  };
+  reader.readAsText(file);
+}
+
+function captureCanvasPng() {
+  renderCanvas();
+  const a = document.createElement("a");
+  a.href = canvas.toDataURL("image/png");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  a.download = `mask_studio_${stamp}.png`;
+  a.click();
+}
+
+// ==================== MCD: 6-INCH RETICLE COMPOSER ====================
+let mcdConfig = {
+  showFrame: false,
+  preset: "asml4x",
+  fieldW: 104000,
+  fieldH: 132000,
+  fieldLabel: "ASML 4X Field (104×132 mm)",
+  patternFile: "MASK_CHIP_01.01",
+  cols: 3,
+  rows: 4,
+  pitchX: 20000,
+  pitchY: 25000,
+  offsetX: 0,
+  offsetY: 0
+};
+
+function openMcdModal() {
+  document.getElementById("mcdPreset").value = mcdConfig.preset;
+  document.getElementById("mcdPatternFile").value = mcdConfig.patternFile;
+  document.getElementById("mcdCols").value = String(mcdConfig.cols);
+  document.getElementById("mcdRows").value = String(mcdConfig.rows);
+  document.getElementById("mcdPitchX").value = String(mcdConfig.pitchX);
+  document.getElementById("mcdPitchY").value = String(mcdConfig.pitchY);
+  document.getElementById("mcdOffsetX").value = String(mcdConfig.offsetX);
+  document.getElementById("mcdOffsetY").value = String(mcdConfig.offsetY);
+  document.getElementById("mcdShowFrame").checked = !!mcdConfig.showFrame;
+  document.getElementById("mcdModal")?.classList.remove("hidden");
+}
+
+function closeMcdModal() {
+  document.getElementById("mcdModal")?.classList.add("hidden");
+}
+
+function applyMcdPreset() {
+  const p = document.getElementById("mcdPreset")?.value || "asml4x";
+  mcdConfig.preset = p;
+  if (p === "step5x") {
+    mcdConfig.fieldW = 100000;
+    mcdConfig.fieldH = 100000;
+    mcdConfig.fieldLabel = "5X Stepper Field (100×100 mm)";
+  } else {
+    mcdConfig.fieldW = 104000;
+    mcdConfig.fieldH = 132000;
+    mcdConfig.fieldLabel = "ASML 4X Field (104×132 mm)";
+  }
+}
+
+function autoFillMcdPitchFromViewer() {
+  if (!overlayLayers.length) {
+    alert("열린 레이어가 없어 칩 크기를 가져올 수 없습니다.");
+    return;
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const L of overlayLayers) {
+    if (!L.visible || !L.bbox_um) continue;
+    minX = Math.min(minX, L.bbox_um[0]); minY = Math.min(minY, L.bbox_um[1]);
+    maxX = Math.max(maxX, L.bbox_um[2]); maxY = Math.max(maxY, L.bbox_um[3]);
+  }
+  if (isFinite(minX) && maxX > minX && maxY > minY) {
+    document.getElementById("mcdPitchX").value = (maxX - minX).toFixed(3);
+    document.getElementById("mcdPitchY").value = (maxY - minY).toFixed(3);
+    const firstFile = overlayLayers[0].source_file || "MASK_CHIP_01.01";
+    document.getElementById("mcdPatternFile").value = formatMebes12_2(firstFile, 0);
+  }
+}
+
+function syncMcdConfigFromModal() {
+  applyMcdPreset();
+  mcdConfig.patternFile = (document.getElementById("mcdPatternFile")?.value || "MASK_CHIP_01.01").trim();
+  mcdConfig.cols = Math.max(1, parseInt(document.getElementById("mcdCols")?.value || "1", 10));
+  mcdConfig.rows = Math.max(1, parseInt(document.getElementById("mcdRows")?.value || "1", 10));
+  mcdConfig.pitchX = Math.max(1, parseFloat(document.getElementById("mcdPitchX")?.value || "20000"));
+  mcdConfig.pitchY = Math.max(1, parseFloat(document.getElementById("mcdPitchY")?.value || "25000"));
+  mcdConfig.offsetX = parseFloat(document.getElementById("mcdOffsetX")?.value || "0") || 0;
+  mcdConfig.offsetY = parseFloat(document.getElementById("mcdOffsetY")?.value || "0") || 0;
+  mcdConfig.showFrame = !!document.getElementById("mcdShowFrame")?.checked;
+}
+
+function applyMcdOverlay() {
+  syncMcdConfigFromModal();
+  closeMcdModal();
+  if (mcdConfig.showFrame && !overlayLayers.length) {
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min((rect.width - 80) / 160000, (rect.height - 80) / 160000);
+    cam.scale = Math.max(1e-6, scale);
+    cam.x = rect.width * 0.5;
+    cam.y = rect.height * 0.5;
+  }
+  renderCanvas();
+}
+
+function exportMcdJobDeck() {
+  syncMcdConfigFromModal();
+  const pat = formatMebes12_2(mcdConfig.patternFile, 0);
+  const totW = mcdConfig.cols * mcdConfig.pitchX;
+  const totH = mcdConfig.rows * mcdConfig.pitchY;
+  const startX = mcdConfig.offsetX - totW * 0.5;
+  const startY = mcdConfig.offsetY - totH * 0.5;
+  const lines = [
+    "# Generated by Mask Studio MCD Reticle Composer",
+    `# Preset: ${mcdConfig.fieldLabel}`,
+    "TITLE MASK_STUDIO_RETICLE",
+    "PLATESIZE 6",
+    "MODE 5",
+    "ADDRESS 0.001",
+    "ROW 1",
+    `  ARRAY ${pat} ${startX.toFixed(3)} ${startY.toFixed(3)} ${mcdConfig.cols} ${mcdConfig.rows} ${mcdConfig.pitchX.toFixed(3)} ${mcdConfig.pitchY.toFixed(3)}`,
+    "ENDROW",
+    ""
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "mcd_reticle.jb";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 // ==================== GLOBAL I18N (KOREAN / ENGLISH) ====================
 let currentLang = (function() {
   try { return localStorage.getItem("gds2mebes_lang") || "ko"; } catch (_) { return "ko"; }
 })();
 
 const KO_TO_EN = {
+  // K2 Viewer & MCD & MDP Bias
+  "XOR 비교": "XOR Diff",
+  "MCD 프레임": "MCD Frame",
+  "XOR 비교 — 레이어 / DB 차이 검증 (K2 Viewer)": "XOR Diff — Layer / DB Verification (K2 Viewer)",
+  "기준 레이어 A (Reference)": "Reference Layer A",
+  "비교 레이어 B (Target)": "Target Layer B",
+  "XOR 검증 해상도 (Grid Resolution)": "XOR Grid Resolution",
+  "XOR 오버레이 지우기": "Clear XOR Overlay",
+  "XOR 비교 실행": "Run XOR Diff",
+  "MCD 레티클 프레임 & Step-and-Repeat 컴포저": "MCD Reticle Frame & Step-and-Repeat Composer",
+  "마스크 / 노광기 프리셋": "Mask / Scanner Preset",
+  "패턴 파일명 (12.2 MEBES)": "Pattern File (12.2 MEBES)",
+  "배열 열 수 (Cols N)": "Array Columns (N)",
+  "배열 행 수 (Rows M)": "Array Rows (M)",
+  "Pitch X (µm, 0=칩 폭 자동)": "Pitch X (µm)",
+  "Pitch Y (µm, 0=칩 높이 자동)": "Pitch Y (µm)",
+  "배열 중심 오프셋 X (µm)": "Array Center Offset X (µm)",
+  "배열 중심 오프셋 Y (µm)": "Array Center Offset Y (µm)",
+  "열린 칩 크기로 Pitch 자동 맞춤": "Auto-Fit Pitch from Loaded Chip",
+  "캔버스에 적용": "Apply to Canvas",
+  "Job Deck (.jb) 생성": "Export Job Deck (.jb)",
+  "+ 마커": "+ Marker",
+  "Sizing / Bias (µm, ±)": "Sizing / Bias (µm, ±)",
   // Header & Footer & Panel Layout / Navigation
   "패널 배치": "Panels",
   "우측 1열": "Right 1-Col",

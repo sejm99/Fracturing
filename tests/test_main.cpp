@@ -491,6 +491,66 @@ void test_mask_scale_4x_and_mirror() {
     std::filesystem::remove_all(tmp_dir);
 }
 
+void test_bias_and_offgrid_qa() {
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "fracturing_bias_qa_test";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+    const std::string gds_path = (tmp_dir / "bias_qa.gds").string();
+    const std::string mebes_path = (tmp_dir / "BIAS_QA.01").string();
+
+    {
+        std::ofstream ofs(gds_path, std::ios::binary | std::ios::trunc);
+        GdsTestWriter w(ofs);
+        w.write_header(600);
+        w.write_bgnlib();
+        w.write_libname("BIASQA");
+        // 1 dbu = 0.0005 um (0.5 nm) so odd dbu coordinates are half-AU off-grid on 0.001 um MEBES grid
+        w.write_units(5e-4, 5e-10);
+        w.write_bgnstr();
+        w.write_strname("TOP");
+        // 10 um x 10 um square at (0.0005, 0.0005) um -> dbu (1, 1) to (20001, 20001)
+        w.write_boundary(1, 0, {{1, 1}, {20001, 1}, {20001, 20001}, {1, 20001}, {1, 1}});
+        w.write_endstr();
+        w.write_endlib();
+    }
+
+    ConversionConfig cfg;
+    cfg.input_gds_path = gds_path;
+    cfg.output_mebes_path = mebes_path;
+    cfg.mode = MebesMode::Mode5;
+    cfg.address_unit_um = 0.001; // 1 nm AU
+    cfg.bias_um = 0.1;           // +0.1 um per side -> 10.2 x 10.2 um = 104.04 um^2 = 104,040,000 AU^2
+    cfg.stripe_height = 2048;
+
+    auto report = GdsToMebesPipeline::convert(cfg);
+    // Vertices at -99.5 AU and +10100.5 AU snap via llround to -100 AU and +10101 AU -> 10201 x 10201 = 104,060,401 AU^2
+    expect_near(report.output_area_au2, 104060401.0, 1.0, "+0.1 um bias on half-AU off-grid 10x10 um square");
+    expect_true(report.offgrid_vertex_count == 4, "4 vertices at 0.5 nm on 1 nm AU grid should be flagged off-grid");
+    expect_near(report.max_offgrid_nm, 0.5, 0.05, "Max off-grid error should be ~0.5 nm");
+
+    // Also test exact on-grid +0.1 um bias (0..10 um -> -0.1..10.1 um = 10.2x10.2 um = 104,040,000 AU^2, 0 off-grid)
+    const std::string gds_ongrid = (tmp_dir / "bias_ongrid.gds").string();
+    {
+        std::ofstream ofs(gds_ongrid, std::ios::binary | std::ios::trunc);
+        GdsTestWriter w(ofs);
+        w.write_header(600);
+        w.write_bgnlib();
+        w.write_libname("ONGRID");
+        w.write_units(1e-3, 1e-9);
+        w.write_bgnstr();
+        w.write_strname("TOP");
+        w.write_boundary(1, 0, {{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}, {0, 0}});
+        w.write_endstr();
+        w.write_endlib();
+    }
+    cfg.input_gds_path = gds_ongrid;
+    auto report_on = GdsToMebesPipeline::convert(cfg);
+    expect_near(report_on.output_area_au2, 104040000.0, 1.0, "On-grid +0.1 um bias on 10x10 um must yield exact 104,040,000 AU^2");
+    expect_true(report_on.offgrid_vertex_count == 0, "On-grid polygon must report 0 off-grid vertices");
+
+    std::filesystem::remove_all(tmp_dir);
+}
+
 } // namespace
 
 int main() {
@@ -503,6 +563,7 @@ int main() {
     test_oasis_roundtrip();
     test_density_report();
     test_mask_scale_4x_and_mirror();
+    test_bias_and_offgrid_qa();
 
     if (g_failures == 0) {
         std::cout << "All tests passed!\n";

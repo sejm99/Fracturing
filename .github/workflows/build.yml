@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Install Build Toolchain (gcc-toolset-12 & cmake)
         run: |
-          dnf install -y gcc-toolset-12-gcc-c++ gcc-toolset-12-libstdc++-devel cmake ninja-build git binutils
+          dnf install -y gcc-toolset-12-gcc-c++ gcc-toolset-12-libstdc++-devel cmake make git binutils
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
       - name: Configure, Build & Test (RHEL 8 ABI + Static libstdc++)
         run: |
           source /opt/rh/gcc-toolset-12/enable
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFRACTURING_STATIC_STDLIB=ON
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFRACTURING_STATIC_STDLIB=ON
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure
 

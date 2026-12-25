@@ -319,6 +319,8 @@ int main(int argc, char** argv) {
                 cfg.address_unit_um = std::stod(need_value(arg));
             } else if (arg == "--scale") {
                 cfg.scale = std::stod(need_value(arg));
+            } else if (arg == "--bias") {
+                cfg.bias_um = std::stod(need_value(arg));
             } else if (arg == "--mirror-x") {
                 cfg.mirror_x = true;
             } else if (arg == "--mirror-y") {

@@ -47,6 +47,7 @@ struct BatchConfig {
     MebesMode default_mode = MebesMode::Mode5;
     double default_address_unit_um = 0.001;
     double default_scale = 1.0;          // 1.0 = Wafer 1X, 4.0 = ASML 4X Reticle
+    double default_bias_um = 0.0;        // Per-edge sizing/bias in um
     bool mirror_x = false;               // Horizontal flip (x -> -x)
     bool mirror_y = false;               // Vertical flip (y -> -y)
     uint32_t default_stripe_height = 1024;

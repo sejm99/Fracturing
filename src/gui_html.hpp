@@ -519,13 +519,201 @@ stripe = 1024
       <div class="card-title"><span>4. 칩 면적 · 덴시티 리포트(.txt) 및 OASIS(.oas) 저장</span></div>
       <ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
         <li><b>칩 면적 &amp; 덴시티:</b> 활성 레이어 기준으로 Chip Size, Chip Area(µm²/mm²), Pattern Area, Global Density(%)를 자동 계산하며, <b>덴시티 히트맵</b> 체크 시 <code>8×8 / 16×16 / 32×32 등분</code> 또는 <b><code>크기 (µm)</code> 고정 윈도우</b>(예: 10×10, 50×50, 100×100 µm) 단위로 로컬 덴시티를 색상으로 표시합니다.</li>
+        <li><b><code>8×8</code>의 의미:</b> <code>µm</code> 단위가 아니라 <b>전체 칩을 가로×세로 몇 칸으로 나눌지(분할 개수)</b>를 뜻합니다. (예: <code>8×8</code> = 총 64칸, <code>16×16</code> = 총 256칸). 실제 1칸 크기(<code>W×H µm</code>)는 <code>Tile</code> 항목에 표시되며, <b><code>크기 (µm)</code></b> 모드를 선택하면 원하는 고정 윈도우 크기(<code>10/50/100/500 µm, 1mm</code> 또는 직접 입력)로 계산할 수 있습니다.</li>
         <li><b>덴시티 텍스트 리포트 출력:</b> 우측 패널의 <b>"리포트 (.txt)"</b> 버튼을 클릭하면 선택한 등분 또는 µm 윈도우 기준으로 전체 요약, 레이어별 면적/밀도, Min/Max/Avg/StdDev(좌표 포함) 및 타일 매트릭스가 담긴 <code>density_report.txt</code>를 다운로드합니다.</li>
-        <li><b>다른 이름으로 저장 (<code>.oas</code>):</b> 뷰어 상단의 <b>"다른 이름으로 저장 (.oas)"</b> 버튼을 누르면 현재 뷰어에 열린 GDS / MEBES / Job Deck / OASIS 레이어들을 표준 SEMI P39 <code>.oas</code> 파일로 다운로드하거나 로컬 PC 경로에 직접 저장할 수 있습니다.</li>
+        <li><b>다른 이름으로 저장 (<code>.oas</code>):</b> 뷰어 상단의 <b>"다른 이름으로 저장 (.oas)"</b> 버튼을 누르면 현재 뷰어에 열린 GDS / MEBES / Job Deck / OASIS 레이어들을 표준 SEMI P39 <code>.oas</code> 파일로 다운로드하거나 로컬 PC 경로에 직접 저장할 수 있습니다. (4X→1X <code>0.25</code>, 5X→1X <code>0.2</code> 배율 변환 지원)</li>
       </ul>
     </section>
 
     <section class="card">
-      <div class="card-title"><span>5. CLI (터미널 / 배치 자동화) 명령어 요약</span></div>
+      <div class="card-title"><span>5. 주요 옵션 · 용어 상세 가이드 (그림 설명)</span></div>
+
+      <div style="display:flex;flex-direction:column;gap:14px;font-size:13px;">
+        <!-- 5-1: MEBES 12.2 Rule -->
+        <div style="background:#0d1322;border:1px solid var(--border);border-radius:8px;padding:12px;">
+          <div style="font-weight:700;color:var(--accent);margin-bottom:6px;">① Batch 테이블 <code>규칙</code> 열 (<span style="color:#4ade80;">✓ 12.2</span>)의 의미</div>
+          <ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;">
+            <li>입력한 <b>MEBES 출력 파일명</b>이 표준 <b>12.2 명명 규칙</b>에 맞는지 실시간으로 검증합니다.</li>
+            <li><b>이름(Base):</b> 최대 <b>12자</b> (<code>A–Z</code>, <code>0–9</code>, <code>_</code>, <code>-</code>) · <b>확장자(Ext):</b> 정확히 <b>2자</b> (예: <code>MASK_M1_L01.01</code> → <span style="color:#4ade80;font-weight:700;">✓ 12.2</span>)</li>
+            <li>규칙에 맞지 않으면 경고가 표시되어 Fracturing 실행 전에 잘못된 파일명을 바로 수정할 수 있습니다.</li>
+          </ul>
+        </div>
+
+        <!-- 5-2: Vertical Trapezoid Coalescing -->
+        <div style="background:#0d1322;border:1px solid var(--border);border-radius:8px;padding:12px;">
+          <div style="font-weight:700;color:var(--accent);margin-bottom:6px;">② 인접 사다리꼴 병합 (Vertical Trapezoid Coalescing) — <code>사용 (권장)</code></div>
+          <p style="margin:0 0 10px 0;color:var(--muted);line-height:1.55;">
+            Horizontal Scanline 분할은 다각형의 <b>모든 꼭짓점 Y좌표</b>마다 수평선으로 자르기 때문에, 기울기가 같은 인접 사다리꼴이 불필요하게 여러 조각으로 나뉩니다.
+            <b>인접 사다리꼴 병합</b>을 켜면 <b>MEBES 정수 AU 격자 스냅(<code>snap_to_int</code>) 이전</b>에 <code>double</code> 정밀도 상태에서 위아래 조각을 다시 하나로 합쳐
+            <b>(A) Shot 수·파일 크기 절감</b>과 <b>(B) 사선 중간의 반올림(Off-grid) 꺾임 방지</b> 효과를 얻습니다.
+          </p>
+
+          <!-- Diagram A: Orthogonal Shot Reduction -->
+          <div style="font-size:12px;font-weight:600;color:#e2e8f0;margin-bottom:6px;">[그림 A] 직교 패턴 — 불필요한 수평 절단 제거 (Shot 수 · 용량 절감)</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:12px;">
+            <div style="background:#0a0f1c;border:1px solid var(--border);border-radius:6px;padding:8px;">
+              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
+                <b style="color:#fbbf24;">병합 OFF (사용 안 함)</b>
+                <span class="muted">총 4개 사다리꼴</span>
+              </div>
+              <svg viewBox="0 0 300 165" style="width:100%;height:auto;display:block;">
+                <line x1="20" y1="54" x2="280" y2="54" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.85"/>
+                <line x1="20" y1="108" x2="280" y2="108" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.85"/>
+                <rect x="50" y="14" width="75" height="40" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.6"/>
+                <rect x="50" y="54" width="75" height="54" fill="#a78bfa" fill-opacity="0.28" stroke="#a78bfa" stroke-width="1.6"/>
+                <rect x="50" y="108" width="75" height="40" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.6"/>
+                <rect x="125" y="54" width="95" height="54" fill="#34d399" fill-opacity="0.26" stroke="#34d399" stroke-width="1.6"/>
+                <text x="87" y="38" text-anchor="middle" font-size="12" font-weight="600" fill="#e2e8f0">#1</text>
+                <text x="87" y="85" text-anchor="middle" font-size="12" font-weight="600" fill="#e2e8f0">#2</text>
+                <text x="87" y="132" text-anchor="middle" font-size="12" font-weight="600" fill="#e2e8f0">#3</text>
+                <text x="172" y="85" text-anchor="middle" font-size="12" font-weight="600" fill="#e2e8f0">#4</text>
+                <text x="276" y="49" text-anchor="end" font-size="11" fill="#fbbf24">Y2 절단선</text>
+                <text x="276" y="122" text-anchor="end" font-size="11" fill="#fbbf24">Y1 절단선</text>
+              </svg>
+              <div style="font-size:11px;color:var(--muted);margin-top:4px;">오른쪽 돌출부(#4)의 Y선 때문에 왼쪽 기둥까지 #1·#2·#3으로 3등분됨</div>
+            </div>
+
+            <div style="background:#0a0f1c;border:1px solid var(--border);border-radius:6px;padding:8px;">
+              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
+                <b style="color:#4ade80;">병합 ON (사용 권장)</b>
+                <span style="color:#4ade80;">총 2개 (-50% 절감)</span>
+              </div>
+              <svg viewBox="0 0 300 165" style="width:100%;height:auto;display:block;">
+                <rect x="50" y="14" width="75" height="134" fill="#4ade80" fill-opacity="0.22" stroke="#4ade80" stroke-width="2"/>
+                <rect x="125" y="54" width="95" height="54" fill="#34d399" fill-opacity="0.26" stroke="#34d399" stroke-width="1.6"/>
+                <line x1="87" y1="46" x2="87" y2="66" stroke="#4ade80" stroke-width="1.4" stroke-dasharray="2 2"/>
+                <line x1="87" y1="98" x2="87" y2="118" stroke="#4ade80" stroke-width="1.4" stroke-dasharray="2 2"/>
+                <text x="87" y="85" text-anchor="middle" font-size="12" font-weight="700" fill="#e2e8f0">#1 (병합)</text>
+                <text x="172" y="85" text-anchor="middle" font-size="12" font-weight="600" fill="#e2e8f0">#2</text>
+                <text x="180" y="142" text-anchor="middle" font-size="11" fill="#4ade80">형상 100% 동일 · Shot 절감</text>
+              </svg>
+              <div style="font-size:11px;color:var(--muted);margin-top:4px;">기울기가 같은 #1·#2·#3을 1개로 합쳐 파일 크기 및 묘화 시간 단축</div>
+            </div>
+          </div>
+
+          <!-- Diagram B: Slanted Edge Off-grid Step Prevention -->
+          <div style="font-size:12px;font-weight:600;color:#e2e8f0;margin-bottom:6px;">[그림 B] 사선 패턴 — MEBES 정수 AU 격자(점) 스냅 시 중간 꺾임(Off-grid 오차) 방지</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+            <div style="background:#0a0f1c;border:1px solid var(--border);border-radius:6px;padding:8px;">
+              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
+                <b style="color:#fbbf24;">병합 OFF</b>
+                <span style="color:#f87171;">중간 절단 + ±0.5 AU 꺾임</span>
+              </div>
+              <svg viewBox="0 0 300 165" style="width:100%;height:auto;display:block;">
+                <g stroke="#334155" stroke-width="0.8" opacity="0.6">
+                  <line x1="40" y1="14" x2="40" y2="148"/><line x1="84" y1="14" x2="84" y2="148"/><line x1="128" y1="14" x2="128" y2="148"/>
+                  <line x1="172" y1="14" x2="172" y2="148"/><line x1="216" y1="14" x2="216" y2="148"/><line x1="260" y1="14" x2="260" y2="148"/>
+                  <line x1="30" y1="20" x2="270" y2="20"/><line x1="30" y1="51" x2="270" y2="51"/><line x1="30" y1="82" x2="270" y2="82"/>
+                  <line x1="30" y1="113" x2="270" y2="113"/><line x1="30" y1="144" x2="270" y2="144"/>
+                </g>
+                <line x1="25" y1="113" x2="275" y2="113" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4 3"/>
+                <polygon points="84,20 128,20 216,113 84,113" fill="#38bdf8" fill-opacity="0.26" stroke="#38bdf8" stroke-width="1.6"/>
+                <polygon points="84,113 216,113 260,144 84,144" fill="#a78bfa" fill-opacity="0.26" stroke="#a78bfa" stroke-width="1.6"/>
+                <line x1="128" y1="20" x2="260" y2="144" stroke="#e2e8f0" stroke-width="1.2" stroke-dasharray="3 2" opacity="0.7"/>
+                <circle cx="216" cy="113" r="8" fill="none" stroke="#f87171" stroke-width="2"/>
+                <circle cx="216" cy="113" r="2.8" fill="#f87171"/>
+                <text x="200" y="102" text-anchor="end" font-size="11" font-weight="600" fill="#f87171">반올림 꺾임!</text>
+                <text x="40" y="160" font-size="11" fill="#94a3b8">점선 = 원래 GDS 사선</text>
+              </svg>
+              <div style="font-size:11px;color:var(--muted);margin-top:4px;">사선 중간이 잘린 뒤 정수 AU 격자로 반올림되면서 경계에 미세 단차 발생</div>
+            </div>
+
+            <div style="background:#0a0f1c;border:1px solid var(--border);border-radius:6px;padding:8px;">
+              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
+                <b style="color:#4ade80;">병합 ON (사용 권장)</b>
+                <span style="color:#4ade80;">정수 격자 직선 유지</span>
+              </div>
+              <svg viewBox="0 0 300 165" style="width:100%;height:auto;display:block;">
+                <g stroke="#334155" stroke-width="0.8" opacity="0.6">
+                  <line x1="40" y1="14" x2="40" y2="148"/><line x1="84" y1="14" x2="84" y2="148"/><line x1="128" y1="14" x2="128" y2="148"/>
+                  <line x1="172" y1="14" x2="172" y2="148"/><line x1="216" y1="14" x2="216" y2="148"/><line x1="260" y1="14" x2="260" y2="148"/>
+                  <line x1="30" y1="20" x2="270" y2="20"/><line x1="30" y1="51" x2="270" y2="51"/><line x1="30" y1="82" x2="270" y2="82"/>
+                  <line x1="30" y1="113" x2="270" y2="113"/><line x1="30" y1="144" x2="270" y2="144"/>
+                </g>
+                <polygon points="84,20 128,20 260,144 84,144" fill="#4ade80" fill-opacity="0.22" stroke="#4ade80" stroke-width="2"/>
+                <circle cx="128" cy="20" r="3.5" fill="#4ade80"/>
+                <circle cx="260" cy="144" r="3.5" fill="#4ade80"/>
+                <text x="132" y="92" text-anchor="middle" font-size="12" font-weight="700" fill="#e2e8f0">1개 사다리꼴</text>
+                <text x="196" y="64" font-size="11" font-weight="600" fill="#4ade80">중간 꺾임 없음</text>
+                <text x="40" y="160" font-size="11" fill="#94a3b8">양 끝점이 AU 격자에 정확히 일치</text>
+              </svg>
+              <div style="font-size:11px;color:var(--muted);margin-top:4px;">스냅 전 double 정밀도로 먼저 병합해 원래 사선 기울기를 그대로 유지</div>
+            </div>
+          </div>
+
+          <div style="margin-top:8px;font-size:12px;color:var(--muted);">
+            ※ 참고: 원본 GDS 좌표 자체가 Address Unit(예: 0.001 µm = 1 nm) 배수가 아닌 경우의 Off-grid는 가장 가까운 AU 정수로 자동 반올림(<code>llround</code>)됩니다.
+          </div>
+        </div>
+
+        <!-- 5-3: MEBES Stripes -->
+        <div style="background:#0d1322;border:1px solid var(--border);border-radius:8px;padding:12px;">
+          <div style="font-weight:700;color:var(--accent);margin-bottom:6px;">③ Stripe (MEBES 수평 띠 분할) — <code>Stripe Height (AU)</code> &amp; 뷰어 <code>Stripe [S]</code></div>
+          <p style="margin:0 0 10px 0;color:var(--muted);line-height:1.55;">
+            E-beam 노광 장비는 빔이 Y축으로 한 번에 편향할 수 있는 폭이 정해져 있어, 전체 마스크 패턴을 <b>일정한 높이(<code>Stripe Height</code>, 기본 <code>1024 AU</code>)의 수평 띠(<code>S0, S1, S2…</code>)</b>로 나누어 X방향으로 한 줄씩 스캔하며 묘화합니다.
+            Stripe 경계를 걸치는 도형은 경계선에서 자동으로 위·아래 조각으로 나뉘며, 각 Stripe 내부에서는 로컬 Y좌표(<code>0 ~ Stripe Height</code>)로 압축 저장됩니다.
+          </p>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+            <div style="background:#0a0f1c;border:1px solid var(--border);border-radius:6px;padding:8px;">
+              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
+                <b style="color:#38bdf8;">분할 전 (GDS / 사다리꼴)</b>
+                <span class="muted">전체 Y 좌표</span>
+              </div>
+              <svg viewBox="0 0 300 175" style="width:100%;height:auto;display:block;">
+                <rect x="28" y="14" width="244" height="142" fill="none" stroke="#334155" stroke-width="1.2" stroke-dasharray="3 3"/>
+                <rect x="52" y="24" width="46" height="122" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.6"/>
+                <polygon points="122,70 176,70 206,146 122,146" fill="#a78bfa" fill-opacity="0.28" stroke="#a78bfa" stroke-width="1.6"/>
+                <rect x="196" y="24" width="54" height="28" fill="#34d399" fill-opacity="0.28" stroke="#34d399" stroke-width="1.6"/>
+                <text x="75" y="90" text-anchor="middle" font-size="12" font-weight="600" fill="#e2e8f0">도형 A</text>
+                <text x="155" y="116" text-anchor="middle" font-size="12" font-weight="600" fill="#e2e8f0">도형 B</text>
+                <text x="223" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="#e2e8f0">C</text>
+                <text x="150" y="170" text-anchor="middle" font-size="11" fill="#94a3b8">Stripe 경계 없이 전체 칩에 배치</text>
+              </svg>
+            </div>
+
+            <div style="background:#0a0f1c;border:1px solid var(--border);border-radius:6px;padding:8px;">
+              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
+                <b style="color:#4ade80;">MEBES Stripe 분할 후</b>
+                <span style="color:#4ade80;">S0 · S1 · S2 (높이 H)</span>
+              </div>
+              <svg viewBox="0 0 300 175" style="width:100%;height:auto;display:block;">
+                <rect x="28" y="14" width="244" height="47" fill="#4ade80" fill-opacity="0.06"/>
+                <rect x="28" y="61" width="244" height="47" fill="#38bdf8" fill-opacity="0.06"/>
+                <rect x="28" y="108" width="244" height="48" fill="#4ade80" fill-opacity="0.06"/>
+                <line x1="22" y1="14" x2="276" y2="14" stroke="#fbbf24" stroke-width="1.1" stroke-dasharray="4 3"/>
+                <line x1="22" y1="61" x2="276" y2="61" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 3"/>
+                <line x1="22" y1="108" x2="276" y2="108" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 3"/>
+                <line x1="22" y1="156" x2="276" y2="156" stroke="#fbbf24" stroke-width="1.1" stroke-dasharray="4 3"/>
+                <rect x="52" y="24" width="46" height="37" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.5"/>
+                <rect x="52" y="61" width="46" height="47" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.5"/>
+                <rect x="52" y="108" width="46" height="38" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.5"/>
+                <polygon points="122,70 176,70 191,108 122,108" fill="#a78bfa" fill-opacity="0.28" stroke="#a78bfa" stroke-width="1.5"/>
+                <polygon points="122,108 191,108 206,146 122,146" fill="#a78bfa" fill-opacity="0.28" stroke="#a78bfa" stroke-width="1.5"/>
+                <rect x="196" y="24" width="54" height="28" fill="#34d399" fill-opacity="0.28" stroke="#34d399" stroke-width="1.5"/>
+                <text x="19" y="42" text-anchor="end" font-size="11" font-weight="700" fill="#fbbf24">S2</text>
+                <text x="19" y="89" text-anchor="end" font-size="11" font-weight="700" fill="#fbbf24">S1</text>
+                <text x="19" y="136" text-anchor="end" font-size="11" font-weight="700" fill="#fbbf24">S0</text>
+                <line x1="278" y1="61" x2="278" y2="108" stroke="#4ade80" stroke-width="1.4"/>
+                <text x="282" y="88" font-size="11" font-weight="600" fill="#4ade80">H</text>
+                <line x1="215" y1="138" x2="262" y2="138" stroke="#4ade80" stroke-width="1.5"/>
+                <polygon points="262,138 255,134 255,142" fill="#4ade80"/>
+                <text x="238" y="131" text-anchor="middle" font-size="11" fill="#4ade80">스캔</text>
+                <text x="150" y="170" text-anchor="middle" font-size="11" fill="#94a3b8">경계에서 분할 → 각 Stripe 내 X순 정렬</text>
+              </svg>
+            </div>
+          </div>
+
+          <ul style="margin:8px 0 0 0;padding-left:18px;display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);">
+            <li><b>Stripe Height 설정:</b> 보통 <code>1024 AU</code>(AU=0.001 µm일 때 <code>1.024 µm</code>) 또는 장비 사양(<code>256 / 512 / 1024 / 2048 AU</code>)에 맞춰 지정합니다.</li>
+            <li><b>뷰어 표시:</b> 뷰어 상단 <b><code>Stripe [S]</code></b>를 켜면 노란 점선으로 각 Stripe(<code>S0, S1, S2…</code>) 경계를 확인할 수 있습니다. (기본 OFF)</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span>6. CLI (터미널 / 배치 자동화) 명령어 요약</span></div>
       <pre># GUI &amp; CAD 뷰어 실행 (Windows에서는 gds2mebes.exe 더블클릭)
 gds2mebes
 

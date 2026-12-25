@@ -253,6 +253,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   <div class="nav-tabs">
     <button id="navConvert" class="nav-tab active" onclick="switchMainView('convert')">GDS → MEBES 변환</button>
     <button id="navViewer" class="nav-tab" onclick="switchMainView('viewer')">멀티 포맷 CAD 뷰어</button>
+    <button id="navPgWork" class="nav-tab" onclick="switchMainView('pgwork')">PG Work (6단계)</button>
     <button id="navManual" class="nav-tab" onclick="switchMainView('manual')">📖 사용 매뉴얼</button>
   </div>
   <div class="row" style="gap:8px;">
@@ -646,6 +647,175 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
     <!-- Bottom Tile-Grid Dock (Drop panels here to arrange in a horizontal tile grid below the canvas) -->
     <section id="dockBottom" class="dock-bottom dock-zone dock-empty" data-dock="bottom">
       <div class="dock-placeholder">⬇ 우측 패널을 여기로 드래그하면 하단 바둑판으로 배치됩니다</div>
+    </section>
+  </div>
+
+  <!-- ==================== VIEW 2.5: PG WORK 6-STAGE WORKBENCH (M1) ==================== -->
+  <div id="viewPgWork" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+    <!-- 6-Stage Pipeline Progress Bar -->
+    <section class="card" style="padding:12px 14px;">
+      <div class="card-title" style="margin-bottom:8px;">
+        <span>PG Work 6단계 메인 파이프라인 (DB 입수 → Reticle Map → Calibre OPC → Frame → Fracturing → Job Deck)</span>
+        <div class="row" style="gap:6px;">
+          <button class="small success" onclick="savePgProjectToServer()">프로젝트 저장</button>
+          <button class="small" onclick="exportPgProjectJson()">pg_project.json 내보내기</button>
+          <button class="small" onclick="document.getElementById('pgProjImportInput').click()">불러오기</button>
+          <input id="pgProjImportInput" type="file" accept=".json" class="hidden" onchange="importPgProjectJson(this)" />
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;font-size:11.5px;">
+        <div style="background:#0d1322;border:1px solid var(--accent);border-radius:6px;padding:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b>1. DB 입수 QA</b>
+            <span id="pgBadgeS1" class="badge">대기</span>
+          </div>
+          <div class="muted" style="font-size:10.5px;margin-top:3px;">SHA-256 · Layer · Off-grid</div>
+        </div>
+        <div style="background:#0d1322;border:1px solid var(--accent);border-radius:6px;padding:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b>2. Reticle Map</b>
+            <span id="pgBadgeS2" class="badge">대기</span>
+          </div>
+          <div class="muted" style="font-size:10.5px;margin-top:3px;">6" Field · Pellicle · Map Sheet</div>
+        </div>
+        <div style="background:#0b101c;border:1px dashed var(--border);border-radius:6px;padding:8px;opacity:0.75;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b>3. Calibre OPC</b>
+            <span class="badge">M2 예정</span>
+          </div>
+          <div class="muted" style="font-size:10.5px;margin-top:3px;">SVRF · LSF/서버 실행</div>
+        </div>
+        <div style="background:#0b101c;border:1px dashed var(--border);border-radius:6px;padding:8px;opacity:0.75;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b>4. Frame 합성</b>
+            <span class="badge">M3 예정</span>
+          </div>
+          <div class="muted" style="font-size:10.5px;margin-top:3px;">2D Boolean · Tone · Mark</div>
+        </div>
+        <div style="background:#0d1322;border:1px solid var(--border);border-radius:6px;padding:8px;cursor:pointer;" onclick="sendPgMapToFracture()" title="클릭 시 Stage 5 Fracturing 탭으로 배율/경로 전달">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b>5. Fracturing</b>
+            <span class="badge ok">연동 가능</span>
+          </div>
+          <div class="muted" style="font-size:10.5px;margin-top:3px;">4X/5X · Bias · 12.2 MEBES</div>
+        </div>
+        <div style="background:#0d1322;border:1px solid var(--border);border-radius:6px;padding:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b>6. Job Deck &amp; QA</b>
+            <span id="pgBadgeS6" class="badge">연동</span>
+          </div>
+          <div class="muted" style="font-size:10.5px;margin-top:3px;">.jb 생성 · XOR · Density</div>
+        </div>
+      </div>
+      <div class="grid-4" style="margin-top:10px;">
+        <label class="field">제품명 (Product Name)
+          <input id="pgProduct" type="text" value="DBH_PRODUCT_A" />
+        </label>
+        <label class="field">리비전 (Revision)
+          <input id="pgRevision" type="text" value="R01" />
+        </label>
+        <label class="field">담당 엔지니어 (Engineer)
+          <input id="pgEngineer" type="text" value="Jung-Min Seo" />
+        </label>
+        <label class="field">프로젝트 저장 경로
+          <input id="pgProjectPathLabel" type="text" readonly value="(자동 저장 대기)" style="color:var(--muted);" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Stage 1: Incoming DB Tape-in QA -->
+    <section class="card">
+      <div class="card-title">
+        <span><span class="step-num">1</span>Stage 1 — DB 입수 QA (Tape-in Check &amp; SHA-256)</span>
+        <div class="row" style="gap:6px;">
+          <button class="small" onclick="downloadTapeInReport()">01_tapein_qa.txt 저장</button>
+          <button class="small primary" onclick="applyTapeInToReticleMap()">칩 크기 → Stage 2 Map 반영</button>
+        </div>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="primary small" onclick="document.getElementById('pgDbFileInput').click()">GDS / OASIS 파일 선택</button>
+        <input id="pgDbFileInput" type="file" accept=".gds,.gds2,.gdsii,.oas,.oasis" class="hidden" onchange="runPgTapeInUpload(this)" />
+        <input id="pgDbPathInput" type="text" placeholder="또는 로컬 서버 DB 경로 입력 (예: /data/chip.gds 또는 chip.oas)" style="flex:1;min-width:260px;" />
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;">
+          <span class="muted">검사 격자(µm)</span>
+          <input id="pgCheckGrid" type="number" step="0.0005" value="0.001" style="width:76px;" />
+        </label>
+        <button class="success small" onclick="runPgTapeInPath()">입수 QA 실행</button>
+      </div>
+      <div id="pgTapeInSummary" class="info-bar hidden" style="margin-bottom:8px;"></div>
+      <div id="pgTapeInTableWrap" class="hidden" style="overflow-x:auto;max-height:220px;overflow-y:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Layer:DT</th>
+              <th>Polygons</th>
+              <th>Vertices</th>
+              <th>Off-grid (pts)</th>
+              <th>Max Error (nm)</th>
+              <th>Size (W × H µm)</th>
+            </tr>
+          </thead>
+          <tbody id="pgTapeInLayersBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Stage 2: 6-inch Reticle Shot Map Engine -->
+    <section class="card">
+      <div class="card-title">
+        <span><span class="step-num">2</span>Stage 2 — 6인치 Reticle Shot Map 자동 계산 &amp; Map Sheet</span>
+        <div class="row" style="gap:6px;">
+          <button class="small" onclick="downloadPgMapSheet()">02_reticle_map.html 저장</button>
+          <button class="small" onclick="downloadPgJobDeck()">Job Deck (.jb) 저장</button>
+          <button class="small primary" onclick="sendPgMapToFracture()">Stage 5 Fracturing 전달</button>
+        </div>
+      </div>
+      <div class="grid-4" style="margin-bottom:10px;">
+        <label class="field">노광기 프리셋 (Scanner)
+          <select id="pgMapPreset" onchange="onPgPresetChange()">
+            <option value="asml4x" selected>6" Mask — ASML 4X (104×132 mm)</option>
+            <option value="step5x">6" Mask — 5X Stepper (100×100 mm)</option>
+          </select>
+        </label>
+        <label class="field">Chip 폭 1X (µm)
+          <input id="pgChipW" type="number" step="any" value="5000" />
+        </label>
+        <label class="field">Chip 높이 1X (µm)
+          <input id="pgChipH" type="number" step="any" value="6000" />
+        </label>
+        <label class="field">Scribe Lane X / Y 1X (µm)
+          <div class="row" style="gap:4px;">
+            <input id="pgScribeX" type="number" step="any" value="80" style="width:50%;" />
+            <input id="pgScribeY" type="number" step="any" value="80" style="width:50%;" />
+          </div>
+        </label>
+        <label class="field">배열 Cols (0=자동 최대)
+          <input id="pgMapCols" type="number" min="0" max="100" value="0" />
+        </label>
+        <label class="field">배열 Rows (0=자동 최대)
+          <input id="pgMapRows" type="number" min="0" max="100" value="0" />
+        </label>
+        <label class="field">배열 오프셋 X / Y (µm)
+          <div class="row" style="gap:4px;">
+            <input id="pgOffX" type="number" step="any" value="0" style="width:50%;" />
+            <input id="pgOffY" type="number" step="any" value="0" style="width:50%;" />
+          </div>
+        </label>
+        <label class="field">패턴 파일명 (12.2 MEBES)
+          <div class="row" style="gap:4px;">
+            <input id="pgPatternFile" type="text" value="MASK_CHIP_01.01" style="flex:1;" />
+            <button class="primary small" onclick="runPgReticleMap()">Map 계산</button>
+          </div>
+        </label>
+      </div>
+      <div id="pgMapResultGrid" class="hidden" style="display:grid;grid-template-columns:360px 1fr;gap:14px;align-items:start;">
+        <div id="pgMapSvgHost" style="background:#060a12;border:1px solid var(--border);border-radius:8px;padding:6px;"></div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div id="pgMapBadges" class="info-bar"></div>
+          <div id="pgMapSpecTable"></div>
+          <pre id="pgMapJobDeckPreview" style="max-height:130px;"></pre>
+        </div>
+      </div>
     </section>
   </div>
 
@@ -1312,9 +1482,11 @@ function formatMebes12_2(raw, idx) {
 function switchMainView(v) {
   document.getElementById("viewConvert").classList.toggle("hidden", v !== "convert");
   document.getElementById("viewViewer").classList.toggle("hidden", v !== "viewer");
+  document.getElementById("viewPgWork").classList.toggle("hidden", v !== "pgwork");
   document.getElementById("viewManual").classList.toggle("hidden", v !== "manual");
   document.getElementById("navConvert").classList.toggle("active", v === "convert");
   document.getElementById("navViewer").classList.toggle("active", v === "viewer");
+  document.getElementById("navPgWork").classList.toggle("active", v === "pgwork");
   document.getElementById("navManual").classList.toggle("active", v === "manual");
   if (v === "viewer") { resizeCanvas(); renderCanvas(); }
 }
@@ -3828,12 +4000,325 @@ function exportMcdJobDeck() {
   URL.revokeObjectURL(a.href);
 }
 
+// ==================== PG WORK M1: PROJECT, TAPE-IN QA & RETICLE MAP ====================
+let pgLastTapeIn = null;
+let pgLastMap = null;
+
+function collectPgProjectState() {
+  return {
+    version: "1.0",
+    updated_at: new Date().toISOString(),
+    product_name: (document.getElementById("pgProduct")?.value || "DBH_PRODUCT_A").trim(),
+    revision: (document.getElementById("pgRevision")?.value || "R01").trim(),
+    engineer: (document.getElementById("pgEngineer")?.value || "Jung-Min Seo").trim(),
+    db_path: (document.getElementById("pgDbPathInput")?.value || "").trim(),
+    check_grid_um: parseFloat(document.getElementById("pgCheckGrid")?.value || "0.001") || 0.001,
+    map: {
+      preset: document.getElementById("pgMapPreset")?.value || "asml4x",
+      chip_w_um: parseFloat(document.getElementById("pgChipW")?.value || "5000") || 5000,
+      chip_h_um: parseFloat(document.getElementById("pgChipH")?.value || "6000") || 6000,
+      scribe_x_um: parseFloat(document.getElementById("pgScribeX")?.value || "80") || 0,
+      scribe_y_um: parseFloat(document.getElementById("pgScribeY")?.value || "80") || 0,
+      cols: parseInt(document.getElementById("pgMapCols")?.value || "0", 10) || 0,
+      rows: parseInt(document.getElementById("pgMapRows")?.value || "0", 10) || 0,
+      off_x_um: parseFloat(document.getElementById("pgOffX")?.value || "0") || 0,
+      off_y_um: parseFloat(document.getElementById("pgOffY")?.value || "0") || 0,
+      pattern_file: (document.getElementById("pgPatternFile")?.value || "MASK_CHIP_01.01").trim()
+    },
+    tapein_summary: pgLastTapeIn ? {
+      file_name: pgLastTapeIn.file_name,
+      sha256: pgLastTapeIn.sha256,
+      top_cell: pgLastTapeIn.top_cell,
+      chip_width_um: pgLastTapeIn.chip_width_um,
+      chip_height_um: pgLastTapeIn.chip_height_um,
+      total_polygons: pgLastTapeIn.total_polygons,
+      total_offgrid_vertices: pgLastTapeIn.total_offgrid_vertices,
+      passed: pgLastTapeIn.passed
+    } : null
+  };
+}
+
+function applyPgProjectState(proj) {
+  if (!proj || typeof proj !== "object") return;
+  if (proj.product_name) document.getElementById("pgProduct").value = proj.product_name;
+  if (proj.revision) document.getElementById("pgRevision").value = proj.revision;
+  if (proj.engineer) document.getElementById("pgEngineer").value = proj.engineer;
+  if (proj.db_path) document.getElementById("pgDbPathInput").value = proj.db_path;
+  if (proj.check_grid_um) document.getElementById("pgCheckGrid").value = String(proj.check_grid_um);
+  if (proj.map) {
+    const m = proj.map;
+    if (m.preset) document.getElementById("pgMapPreset").value = m.preset;
+    if (m.chip_w_um !== undefined) document.getElementById("pgChipW").value = String(m.chip_w_um);
+    if (m.chip_h_um !== undefined) document.getElementById("pgChipH").value = String(m.chip_h_um);
+    if (m.scribe_x_um !== undefined) document.getElementById("pgScribeX").value = String(m.scribe_x_um);
+    if (m.scribe_y_um !== undefined) document.getElementById("pgScribeY").value = String(m.scribe_y_um);
+    if (m.cols !== undefined) document.getElementById("pgMapCols").value = String(m.cols);
+    if (m.rows !== undefined) document.getElementById("pgMapRows").value = String(m.rows);
+    if (m.off_x_um !== undefined) document.getElementById("pgOffX").value = String(m.off_x_um);
+    if (m.off_y_um !== undefined) document.getElementById("pgOffY").value = String(m.off_y_um);
+    if (m.pattern_file) document.getElementById("pgPatternFile").value = m.pattern_file;
+  }
+}
+
+async function savePgProjectToServer() {
+  const proj = collectPgProjectState();
+  const res = await fetch("/api/pg/project", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(proj, null, 2)
+  });
+  const data = await res.json();
+  if (!res.ok) { alert("저장 실패: " + (data.error || res.status)); return; }
+  const lbl = document.getElementById("pgProjectPathLabel");
+  if (lbl) lbl.value = data.path || "pg_project.json";
+}
+
+async function loadPgProjectFromServer() {
+  try {
+    const res = await fetch("/api/pg/project");
+    if (!res.ok) return;
+    const data = await res.json();
+    const lbl = document.getElementById("pgProjectPathLabel");
+    if (lbl && data.path) lbl.value = data.path;
+    if (data.project) applyPgProjectState(data.project);
+  } catch (_) {}
+}
+
+function exportPgProjectJson() {
+  const proj = collectPgProjectState();
+  const blob = new Blob([JSON.stringify(proj, null, 2) + "\n"], { type: "application/json;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${proj.product_name || "pg"}_${proj.revision || "R01"}_pg_project.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function importPgProjectJson(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const proj = JSON.parse(String(reader.result || "{}"));
+      applyPgProjectState(proj);
+      savePgProjectToServer();
+    } catch (e) {
+      alert("pg_project.json 파싱 오류: " + e.message);
+    }
+    input.value = "";
+  };
+  reader.readAsText(file);
+}
+
+async function runPgTapeInUpload(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const grid = document.getElementById("pgCheckGrid")?.value || "0.001";
+  const url = `/api/pg/upload-db?name=${encodeURIComponent(file.name)}&grid=${encodeURIComponent(grid)}`;
+  const res = await fetch(url, { method: "POST", body: await file.arrayBuffer() });
+  const data = await res.json();
+  input.value = "";
+  if (!res.ok) { alert("DB 입수 QA 실패: " + (data.error || res.status)); return; }
+  document.getElementById("pgDbPathInput").value = data.file_path || "";
+  renderPgTapeInResult(data);
+  savePgProjectToServer();
+}
+
+async function runPgTapeInPath() {
+  const dbPath = (document.getElementById("pgDbPathInput")?.value || "").trim();
+  if (!dbPath) { alert("GDS 또는 OASIS 파일 경로를 입력하거나 파일을 선택하세요."); return; }
+  const grid = document.getElementById("pgCheckGrid")?.value || "0.001";
+  const res = await fetch(`/api/pg/tapein-qa?grid=${encodeURIComponent(grid)}`, {
+    method: "POST",
+    body: dbPath
+  });
+  const data = await res.json();
+  if (!res.ok) { alert("DB 입수 QA 실패: " + (data.error || res.status)); return; }
+  renderPgTapeInResult(data);
+  savePgProjectToServer();
+}
+
+function renderPgTapeInResult(d) {
+  pgLastTapeIn = d;
+  const b1 = document.getElementById("pgBadgeS1");
+  if (b1) {
+    b1.textContent = d.passed ? "PASS" : "CHECK";
+    b1.className = "badge " + (d.passed ? "ok" : "warn");
+  }
+  const sum = document.getElementById("pgTapeInSummary");
+  if (sum) {
+    const shortSha = (d.sha256 || "").slice(0, 16) + "...";
+    sum.innerHTML = `
+      <span class="badge ${d.passed ? "ok" : "warn"}">${d.passed ? "✓ PASS" : "⚠ CHECK REQUIRED"}</span>
+      <span><b>${esc(d.file_name)}</b> (${esc(d.format)})</span>
+      <span>Top: <b>${esc(d.top_cell)}</b> (${d.cell_count} cells)</span>
+      <span>1X Size: <b>${Number(d.chip_width_um).toFixed(3)} × ${Number(d.chip_height_um).toFixed(3)} µm</b></span>
+      <span>Polygons: <b>${Number(d.total_polygons).toLocaleString()}</b></span>
+      <span>Off-grid: <b style="color:${d.total_offgrid_vertices ? "#fbbf24" : "#4ade80"};">${d.total_offgrid_vertices} pts</b> (max ${Number(d.max_offgrid_nm).toFixed(2)} nm)</span>
+      <span title="${esc(d.sha256)}" style="font-family:monospace;font-size:11px;">SHA-256: ${esc(shortSha)}</span>`;
+    sum.classList.remove("hidden");
+  }
+  const tb = document.getElementById("pgTapeInLayersBody");
+  const wrap = document.getElementById("pgTapeInTableWrap");
+  if (tb && wrap) {
+    tb.innerHTML = (d.layers || []).map(L => `<tr>
+      <td><b>${L.layer}:${L.datatype}</b></td>
+      <td>${Number(L.polygons).toLocaleString()}</td>
+      <td>${Number(L.vertices).toLocaleString()}</td>
+      <td style="color:${L.offgrid_vertices ? "#fbbf24" : "#4ade80"};font-weight:700;">${L.offgrid_vertices}</td>
+      <td>${Number(L.max_offgrid_nm).toFixed(3)}</td>
+      <td>${Number(L.width_um).toFixed(3)} × ${Number(L.height_um).toFixed(3)}</td>
+    </tr>`).join("");
+    wrap.classList.remove("hidden");
+  }
+}
+
+function applyTapeInToReticleMap() {
+  if (!pgLastTapeIn) { alert("먼저 Stage 1 DB 입수 QA를 실행하세요."); return; }
+  if (pgLastTapeIn.chip_width_um > 0 && pgLastTapeIn.chip_height_um > 0) {
+    document.getElementById("pgChipW").value = pgLastTapeIn.chip_width_um.toFixed(3);
+    document.getElementById("pgChipH").value = pgLastTapeIn.chip_height_um.toFixed(3);
+  }
+  document.getElementById("pgPatternFile").value = formatMebes12_2(pgLastTapeIn.file_name || "MASK_CHIP_01", 0);
+  runPgReticleMap();
+}
+
+function downloadTapeInReport() {
+  if (!pgLastTapeIn || !pgLastTapeIn.report_text) { alert("먼저 Stage 1 DB 입수 QA를 실행하세요."); return; }
+  const blob = new Blob([pgLastTapeIn.report_text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "01_tapein_qa.txt";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function onPgPresetChange() {
+  if (pgLastMap) runPgReticleMap();
+}
+
+async function runPgReticleMap() {
+  const preset = document.getElementById("pgMapPreset")?.value || "asml4x";
+  const scale = (preset === "step5x") ? 5 : 4;
+  const qs = new URLSearchParams({
+    product: (document.getElementById("pgProduct")?.value || "DBH_PRODUCT_A").trim(),
+    rev: (document.getElementById("pgRevision")?.value || "R01").trim(),
+    preset,
+    scale: String(scale),
+    chip_w: document.getElementById("pgChipW")?.value || "5000",
+    chip_h: document.getElementById("pgChipH")?.value || "6000",
+    scribe_x: document.getElementById("pgScribeX")?.value || "80",
+    scribe_y: document.getElementById("pgScribeY")?.value || "80",
+    cols: document.getElementById("pgMapCols")?.value || "0",
+    rows: document.getElementById("pgMapRows")?.value || "0",
+    off_x: document.getElementById("pgOffX")?.value || "0",
+    off_y: document.getElementById("pgOffY")?.value || "0",
+    pattern: (document.getElementById("pgPatternFile")?.value || "MASK_CHIP_01.01").trim()
+  });
+  const res = await fetch("/api/pg/reticle-map?" + qs.toString(), { method: "POST" });
+  const data = await res.json();
+  if (!res.ok) { alert("Reticle Map 계산 오류: " + (data.error || res.status)); return; }
+  renderPgReticleMapResult(data);
+  savePgProjectToServer();
+}
+
+function renderPgReticleMapResult(d) {
+  pgLastMap = d;
+  const okAll = d.fits_exposure_field && d.fits_pellicle_zone;
+  const b2 = document.getElementById("pgBadgeS2");
+  if (b2) {
+    b2.textContent = okAll ? `${d.cols}×${d.rows} PASS` : "간섭 경고";
+    b2.className = "badge " + (okAll ? "ok" : "warn");
+  }
+  const grid = document.getElementById("pgMapResultGrid");
+  if (grid) grid.classList.remove("hidden");
+
+  // Extract the inline <svg> from map_sheet_html for live preview
+  const host = document.getElementById("pgMapSvgHost");
+  if (host && d.map_sheet_html) {
+    const m = d.map_sheet_html.match(/<svg[\s\S]*?<\/svg>/i);
+    host.innerHTML = m ? m[0] : "";
+  }
+  const badges = document.getElementById("pgMapBadges");
+  if (badges) {
+    badges.innerHTML = `
+      <span class="badge ${d.fits_exposure_field ? "ok" : "warn"}">Field: ${d.fits_exposure_field ? "PASS" : "OUT-OF-FIELD"} (${(d.field_margin_x_um/1000).toFixed(2)} / ${(d.field_margin_y_um/1000).toFixed(2)} mm)</span>
+      <span class="badge ${d.fits_pellicle_zone ? "ok" : "warn"}">Pellicle: ${d.fits_pellicle_zone ? "PASS" : "VIOLATION"}</span>
+      <span>Die Array: <b>${d.cols} × ${d.rows} (${d.total_dies} dies)</b></span>`;
+  }
+  const tbl = document.getElementById("pgMapSpecTable");
+  if (tbl) {
+    tbl.innerHTML = `<table>
+      <tr><th>Reticle Chip Size</th><td>${Number(d.reticle_chip_w_um).toFixed(2)} × ${Number(d.reticle_chip_h_um).toFixed(2)} µm</td><th>Reticle Pitch</th><td>${Number(d.pitch_x_um).toFixed(2)} × ${Number(d.pitch_y_um).toFixed(2)} µm</td></tr>
+      <tr><th>Total Array Size</th><td>${(d.array_w_um/1000).toFixed(3)} × ${(d.array_h_um/1000).toFixed(3)} mm</td><th>Array Origin (BL)</th><td>(${Number(d.start_x_um).toFixed(2)}, ${Number(d.start_y_um).toFixed(2)}) µm</td></tr>
+    </table>`;
+  }
+  const pre = document.getElementById("pgMapJobDeckPreview");
+  if (pre) pre.textContent = d.job_deck_text || "";
+}
+
+function downloadPgMapSheet() {
+  if (!pgLastMap || !pgLastMap.map_sheet_html) { alert("먼저 Stage 2 Map 계산을 실행하세요."); return; }
+  const blob = new Blob([pgLastMap.map_sheet_html], { type: "text/html;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "02_reticle_map.html";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function downloadPgJobDeck() {
+  if (!pgLastMap || !pgLastMap.job_deck_text) { alert("먼저 Stage 2 Map 계산을 실행하세요."); return; }
+  const blob = new Blob([pgLastMap.job_deck_text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "06_reticle_jobdeck.jb";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function sendPgMapToFracture() {
+  const preset = document.getElementById("pgMapPreset")?.value || "asml4x";
+  const scaleEl = document.getElementById("defaultScale");
+  if (scaleEl) scaleEl.value = (preset === "step5x") ? "5" : "4";
+  const dbPath = (document.getElementById("pgDbPathInput")?.value || "").trim();
+  if (dbPath && document.getElementById("localGdsPath")) {
+    document.getElementById("localGdsPath").value = dbPath;
+  }
+  if (window.MASK_APP_MODE !== "viewer") {
+    switchMainView("convert");
+    if (dbPath && dbPath.toLowerCase().endsWith(".gds")) scanLocalPath();
+  } else {
+    alert("mask_fracture 프로그램에서 4X/5X Fracturing을 실행할 수 있습니다.");
+  }
+}
+
 // ==================== GLOBAL I18N (KOREAN / ENGLISH) ====================
 let currentLang = (function() {
   try { return localStorage.getItem("gds2mebes_lang") || "ko"; } catch (_) { return "ko"; }
 })();
 
 const KO_TO_EN = {
+  // PG Work M1
+  "PG Work (6단계)": "PG Work (6-Stage)",
+  "프로젝트 저장": "Save Project",
+  "pg_project.json 내보내기": "Export pg_project.json",
+  "불러오기": "Import",
+  "1. DB 입수 QA": "1. Tape-in QA",
+  "2. Reticle Map": "2. Reticle Map",
+  "3. Calibre OPC": "3. Calibre OPC",
+  "4. Frame 합성": "4. Frame Merge",
+  "5. Fracturing": "5. Fracturing",
+  "6. Job Deck & QA": "6. Job Deck & QA",
+  "GDS / OASIS 파일 선택": "Select GDS / OASIS",
+  "입수 QA 실행": "Run Tape-in QA",
+  "01_tapein_qa.txt 저장": "Save 01_tapein_qa.txt",
+  "칩 크기 → Stage 2 Map 반영": "Apply Chip Size → Stage 2 Map",
+  "Map 계산": "Compute Map",
+  "02_reticle_map.html 저장": "Save 02_reticle_map.html",
+  "Job Deck (.jb) 저장": "Save Job Deck (.jb)",
+  "Stage 5 Fracturing 전달": "Send to Stage 5 Fracturing",
   // K2 Viewer & MCD & MDP Bias
   "XOR 비교": "XOR Diff",
   "MCD 프레임": "MCD Frame",
@@ -4427,6 +4912,7 @@ function initSplitter() {
   initSplitter();
   applyAppMode();
   await loadUserPrefsFromServer();
+  await loadPgProjectFromServer();
   setLang(currentLang, true);
   try {
     const resp = await fetch("/api/initial-state");

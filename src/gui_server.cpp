@@ -7,6 +7,7 @@
 #include "fracturing/job_deck.hpp"
 #include "fracturing/mebes_reader.hpp"
 #include "fracturing/oasis_io.hpp"
+#include "fracturing/pg_project.hpp"
 #include "gui_html.hpp"
 
 #include <algorithm>
@@ -1264,6 +1265,93 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 std::filesystem::rename(tmp_path, ppath, ec);
                 if (ec) {
                     // Fallback if rename across existing file fails on Windows
+                    std::filesystem::remove(ppath, ec);
+                    std::filesystem::rename(tmp_path, ppath, ec);
+                }
+                send_response(client, 200, "OK", "application/json",
+                              "{\"ok\":true,\"path\":\"" + json_escape(ppath.string()) + "\"}");
+            } else if (req.method == "POST" && req.path == "/api/pg/upload-db") {
+                std::string fname = sanitize_filename(get_query_param(req.query, "name"));
+                if (fname.empty()) fname = "incoming.gds";
+                auto dest = session_dir / fname;
+                {
+                    std::ofstream ofs(dest, std::ios::binary | std::ios::trunc);
+                    ofs.write(req.body.data(), static_cast<std::streamsize>(req.body.size()));
+                }
+                double grid_um = 0.001;
+                std::string gs = get_query_param(req.query, "grid");
+                if (!gs.empty()) grid_um = std::stod(gs);
+                std::string tc = get_query_param(req.query, "top_cell");
+                auto rep = PgWorkEngine::inspect_db(dest.string(), grid_um, tc);
+                send_response(client, 200, "OK", "application/json", PgWorkEngine::tapein_to_json(rep));
+            } else if (req.method == "POST" && req.path == "/api/pg/tapein-qa") {
+                std::string db_path = req.body;
+                while (!db_path.empty() &&
+                       (db_path.back() == '\r' || db_path.back() == '\n' || db_path.back() == ' ')) {
+                    db_path.pop_back();
+                }
+                double grid_um = 0.001;
+                std::string gs = get_query_param(req.query, "grid");
+                if (!gs.empty()) grid_um = std::stod(gs);
+                std::string tc = get_query_param(req.query, "top_cell");
+                auto rep = PgWorkEngine::inspect_db(db_path, grid_um, tc);
+                send_response(client, 200, "OK", "application/json", PgWorkEngine::tapein_to_json(rep));
+            } else if (req.method == "POST" && req.path == "/api/pg/reticle-map") {
+                ReticleMapConfig cfg;
+                auto qp = [&](const std::string& k) { return get_query_param(req.query, k); };
+                if (!qp("product").empty()) cfg.product_name = qp("product");
+                if (!qp("rev").empty()) cfg.revision = qp("rev");
+                if (!qp("preset").empty()) cfg.preset = qp("preset");
+                if (cfg.preset == "step5x") {
+                    cfg.scale = 5.0;
+                    cfg.field_w_um = 100000.0;
+                    cfg.field_h_um = 100000.0;
+                } else {
+                    cfg.scale = 4.0;
+                    cfg.field_w_um = 104000.0;
+                    cfg.field_h_um = 132000.0;
+                }
+                if (!qp("scale").empty()) cfg.scale = std::stod(qp("scale"));
+                if (!qp("chip_w").empty()) cfg.chip_w_um = std::stod(qp("chip_w"));
+                if (!qp("chip_h").empty()) cfg.chip_h_um = std::stod(qp("chip_h"));
+                if (!qp("scribe_x").empty()) cfg.scribe_x_um = std::stod(qp("scribe_x"));
+                if (!qp("scribe_y").empty()) cfg.scribe_y_um = std::stod(qp("scribe_y"));
+                if (!qp("cols").empty()) cfg.cols = std::stoi(qp("cols"));
+                if (!qp("rows").empty()) cfg.rows = std::stoi(qp("rows"));
+                if (!qp("off_x").empty()) cfg.offset_x_um = std::stod(qp("off_x"));
+                if (!qp("off_y").empty()) cfg.offset_y_um = std::stod(qp("off_y"));
+                if (!qp("pattern").empty()) cfg.pattern_file = qp("pattern");
+                auto res = PgWorkEngine::compute_reticle_map(cfg);
+                send_response(client, 200, "OK", "application/json", PgWorkEngine::reticle_map_to_json(cfg, res));
+            } else if (req.method == "GET" && req.path == "/api/pg/project") {
+                auto ppath = get_user_prefs_path().parent_path() / "pg_project.json";
+                std::string raw = "null";
+                if (std::filesystem::exists(ppath)) {
+                    std::ifstream ifs(ppath, std::ios::binary);
+                    std::string content((std::istreambuf_iterator<char>(ifs)),
+                                        std::istreambuf_iterator<char>());
+                    auto first_nz = content.find_first_not_of(" \t\r\n");
+                    if (first_nz != std::string::npos && content[first_nz] == '{') {
+                        raw = std::move(content);
+                    }
+                }
+                send_response(client, 200, "OK", "application/json",
+                              "{\"path\":\"" + json_escape(ppath.string()) + "\",\"project\":" + raw + "}");
+            } else if (req.method == "POST" && req.path == "/api/pg/project") {
+                auto ppath = get_user_prefs_path().parent_path() / "pg_project.json";
+                std::error_code ec;
+                std::filesystem::create_directories(ppath.parent_path(), ec);
+                auto tmp_path = ppath;
+                tmp_path += ".tmp";
+                {
+                    std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
+                    if (!ofs) {
+                        throw std::runtime_error("Failed to write pg_project.json: " + ppath.string());
+                    }
+                    ofs.write(req.body.data(), static_cast<std::streamsize>(req.body.size()));
+                }
+                std::filesystem::rename(tmp_path, ppath, ec);
+                if (ec) {
                     std::filesystem::remove(ppath, ec);
                     std::filesystem::rename(tmp_path, ppath, ec);
                 }

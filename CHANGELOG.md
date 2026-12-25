@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+- **PG Work 메인 플랫폼 확장 — M1 (6단계 프로젝트 워크벤치 · DB 입수 QA · 6인치 Reticle Map)**:
+  - **PG Work 6단계 파이프라인 탭 (`PG Work (6단계)`)**: `DB 입수 QA → Reticle Map → Calibre OPC(M2) → Frame 합성(M3) → Fracturing → Job Deck & QA` 6단계 상태 보드 및 `pg_project.json` 영구 저장/불러오기/내보내기
+  - **Stage 1 — DB 입수 QA (`PgWorkEngine::inspect_db`)**: GDSII/OASIS 입수 시 외부 의존성 없는 **FIPS 180-4 SHA-256 체크섬**, Top Cell, DB Unit, 1X 칩 크기, 레이어별 폴리곤/꼭짓점 수 및 **Off-grid 사전 검출**, `01_tapein_qa.txt` 리포트 출력
+  - **Stage 2 — 6인치 Reticle Shot Map 엔진 (`PgWorkEngine::compute_reticle_map`)**: ASML 4X(`104×132 mm`) / 5X Stepper(`100×100 mm`) 프리셋 기반 `N×M` 자동 최대 배열 계산, **Exposure Field 및 Pellicle Keep-Out Zone(`110×138 mm`) 간섭 검사**, 인쇄 가능한 **SVG Map Sheet (`02_reticle_map.html`)** · Job Deck (`.jb`) 생성 및 Stage 5 Fracturing 원클릭 전달
 - **Cadence K2 Viewer & MCD (Mask Composite Design) 핵심 기능 구현**:
   - **K2 Viewer — 레이어/DB XOR 비교 (`XOR 비교`)**: 두 레이어(예: 원본 GDS vs 변환 MEBES/Job Deck)를 선택해 512/1024/2048 해상도로 픽셀 XOR 검증, `Match %` 산출, 빨강(A만 존재)/마젠타(B만 존재) 차이 오버레이 표시 및 차이 위치 마커 자동 추출(최대 100개)
   - **K2 Viewer — 마커 / 북마크 / Defect 순회 (`마커 / XOR`)**: 캔버스 `Shift+클릭` 또는 `+ 마커`로 북마크 추가, `◀ / ▶` 이전·다음 마커 순회 점프, `CSV↑ / CSV↓` 마커 좌표 CSV 불러오기/내보내기 지원

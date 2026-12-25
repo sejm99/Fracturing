@@ -26,6 +26,7 @@ add_library(fracturing_lib STATIC
     src/job_deck.cpp
     src/oasis_io.cpp
     src/density.cpp
+    src/pg_project.cpp
     src/gui_server.cpp
 )
 

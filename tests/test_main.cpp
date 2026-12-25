@@ -7,6 +7,7 @@
 #include "fracturing/mebes_reader.hpp"
 #include "fracturing/mebes_writer.hpp"
 #include "fracturing/oasis_io.hpp"
+#include "fracturing/pg_project.hpp"
 #include "fracturing/pipeline.hpp"
 #include "fracturing/stripe_slicer.hpp"
 #include "gds_test_writer.hpp"
@@ -551,6 +552,75 @@ void test_bias_and_offgrid_qa() {
     std::filesystem::remove_all(tmp_dir);
 }
 
+void test_pg_work_m1() {
+    // 1. Official NIST FIPS 180-4 SHA-256 vector for "abc"
+    const uint8_t abc[3] = {'a', 'b', 'c'};
+    const std::string sha_abc = PgWorkEngine::sha256_bytes(abc, 3);
+    expect_true(sha_abc == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                "SHA-256('abc') must match FIPS 180-4 vector");
+
+    // 2. Stage 1: Incoming DB Tape-in QA on GDS
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "fracturing_pg_m1_test";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+    const std::string gds_path = (tmp_dir / "tapein_chip.gds").string();
+    {
+        std::ofstream ofs(gds_path, std::ios::binary | std::ios::trunc);
+        GdsTestWriter w(ofs);
+        w.write_header(600);
+        w.write_bgnlib();
+        w.write_libname("TAPEIN");
+        w.write_units(1e-3, 1e-9);
+        w.write_bgnstr();
+        w.write_strname("CHIP_TOP");
+        // 5000 x 6000 um chip outline on layer 1:0
+        w.write_boundary(1, 0, {{0, 0}, {5000000, 0}, {5000000, 6000000}, {0, 6000000}, {0, 0}});
+        w.write_endstr();
+        w.write_endlib();
+    }
+
+    auto qa = PgWorkEngine::inspect_db(gds_path, 0.001);
+    expect_true(qa.passed, "On-grid non-empty GDS should pass Tape-in QA");
+    expect_true(qa.sha256_hex.size() == 64, "SHA-256 hex digest must be 64 chars");
+    expect_true(qa.top_cell == "CHIP_TOP", "Top cell should be CHIP_TOP");
+    expect_near(qa.chip_width_um, 5000.0, 1e-3, "Chip width should be 5000 um");
+    expect_near(qa.chip_height_um, 6000.0, 1e-3, "Chip height should be 6000 um");
+    expect_true(qa.total_offgrid_vertices == 0, "On-grid DB must have 0 off-grid vertices");
+    expect_true(PgWorkEngine::format_tapein_text_report(qa).find("SHA-256 Checksum") != std::string::npos,
+                "Tape-in text report must include SHA-256");
+
+    // 3. Stage 2: 6-inch Reticle Shot Map (ASML 4X auto-fit & Out-of-Field check)
+    ReticleMapConfig mcfg;
+    mcfg.product_name = "DBH_TEST";
+    mcfg.revision = "R01";
+    mcfg.preset = "asml4x";
+    mcfg.scale = 4.0;
+    mcfg.chip_w_um = qa.chip_width_um;
+    mcfg.chip_h_um = qa.chip_height_um;
+    mcfg.scribe_x_um = 80.0;
+    mcfg.scribe_y_um = 80.0;
+    mcfg.cols = 0; // auto-fit
+    mcfg.rows = 0; // auto-fit
+
+    auto mres = PgWorkEngine::compute_reticle_map(mcfg);
+    // 4X pitch: 20320 x 24320 um -> floor(104000/20320)=5 cols, floor(132000/24320)=5 rows = 25 dies
+    expect_true(mres.cols == 5 && mres.rows == 5 && mres.total_dies == 25,
+                "ASML 4X auto-fit for 5x6 mm chip + 80 um scribe must yield 5x5 = 25 dies");
+    expect_true(mres.fits_exposure_field && mres.fits_pellicle_zone,
+                "Auto-fit 5x5 array must fit exposure field and pellicle zone");
+    expect_true(PgWorkEngine::generate_map_sheet_html(mcfg, mres).find("<svg") != std::string::npos,
+                "Map sheet HTML must contain inline SVG");
+    expect_true(PgWorkEngine::generate_job_deck_text(mcfg, mres).find("ARRAY ") != std::string::npos,
+                "Generated Job Deck must contain ARRAY placement");
+
+    // Verify Out-of-Field detection when forcing 10 cols
+    mcfg.cols = 10;
+    auto mres_oof = PgWorkEngine::compute_reticle_map(mcfg);
+    expect_true(!mres_oof.fits_exposure_field, "10 cols at 20.32 mm pitch must fail exposure field check");
+
+    std::filesystem::remove_all(tmp_dir);
+}
+
 } // namespace
 
 int main() {
@@ -564,6 +634,7 @@ int main() {
     test_density_report();
     test_mask_scale_4x_and_mirror();
     test_bias_and_offgrid_qa();
+    test_pg_work_m1();
 
     if (g_failures == 0) {
         std::cout << "All tests passed!\n";

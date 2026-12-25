@@ -866,6 +866,9 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     << "\"top_cell\":\"" << json_escape(cfg.top_cell) << "\","
                     << "\"default_mode\":" << static_cast<int>(cfg.default_mode) << ","
                     << "\"default_au\":" << cfg.default_address_unit_um << ","
+                    << "\"default_scale\":" << cfg.default_scale << ","
+                    << "\"mirror_x\":" << (cfg.mirror_x ? "true" : "false") << ","
+                    << "\"mirror_y\":" << (cfg.mirror_y ? "true" : "false") << ","
                     << "\"default_stripe\":" << cfg.default_stripe_height << ","
                     << "\"merge_adjacent\":" << (cfg.merge_adjacent ? "true" : "false") << ","
                     << "\"jobs\":[";
@@ -971,23 +974,35 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 std::string cell_name = get_query_param(req.query, "cell");
                 if (cell_name.empty()) cell_name = "TOP";
                 std::string save_path = get_query_param(req.query, "save_path");
+                double export_scale = 1.0;
+                std::string es_str = get_query_param(req.query, "export_scale");
+                if (!es_str.empty()) {
+                    try {
+                        double v = std::stod(es_str);
+                        if (v > 0.0) export_scale = v;
+                    } catch (...) {}
+                }
 
-                // Parse optional per-layer shifts in micrometers: "id:dx:dy,id2:dx2:dy2"
-                std::unordered_map<size_t, std::pair<double, double>> shift_map;
+                // Parse optional per-layer transforms in um: "id:dx:dy[:scale],..."
+                struct LayerXform { double dx = 0.0, dy = 0.0, sc = 1.0; };
+                std::unordered_map<size_t, LayerXform> shift_map;
                 std::string shifts_str = get_query_param(req.query, "shifts");
                 if (!shifts_str.empty()) {
                     std::istringstream sss(shifts_str);
                     std::string item;
                     while (std::getline(sss, item, ',')) {
-                        auto c1 = item.find(':');
-                        if (c1 == std::string::npos) continue;
-                        auto c2 = item.find(':', c1 + 1);
-                        if (c2 == std::string::npos) continue;
+                        std::vector<std::string> parts;
+                        std::istringstream pss(item);
+                        std::string p;
+                        while (std::getline(pss, p, ':')) parts.push_back(p);
+                        if (parts.size() < 3) continue;
                         try {
-                            size_t lid = static_cast<size_t>(std::stoull(item.substr(0, c1)));
-                            double dx = std::stod(item.substr(c1 + 1, c2 - c1 - 1));
-                            double dy = std::stod(item.substr(c2 + 1));
-                            shift_map[lid] = {dx, dy};
+                            size_t lid = static_cast<size_t>(std::stoull(parts[0]));
+                            LayerXform xf;
+                            xf.dx = std::stod(parts[1]);
+                            xf.dy = std::stod(parts[2]);
+                            if (parts.size() >= 4) xf.sc = std::stod(parts[3]);
+                            shift_map[lid] = xf;
                         } catch (...) {}
                     }
                 }
@@ -1004,20 +1019,17 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     size_t lid = static_cast<size_t>(std::stoull(tok));
                     if (lid >= session_layers.size()) continue;
                     const auto& L = session_layers[lid];
-                    double dx = 0.0, dy = 0.0;
+                    LayerXform xf;
                     auto sit = shift_map.find(lid);
-                    if (sit != shift_map.end()) {
-                        dx = sit->second.first;
-                        dy = sit->second.second;
-                    }
+                    if (sit != shift_map.end()) xf = sit->second;
                     int16_t use_layer = (L.layer > 0) ? L.layer : fallback_layer++;
                     for (auto p : L.polygons_um) {
                         p.layer = use_layer;
                         p.datatype = L.datatype;
-                        if (dx != 0.0 || dy != 0.0) {
+                        if (xf.sc != 1.0 || xf.dx != 0.0 || xf.dy != 0.0 || export_scale != 1.0) {
                             for (auto& v : p.vertices) {
-                                v.x += dx;
-                                v.y += dy;
+                                v.x = (v.x * xf.sc + xf.dx) * export_scale;
+                                v.y = (v.y * xf.sc + xf.dy) * export_scale;
                             }
                         }
                         oas.polygons.push_back(std::move(p));

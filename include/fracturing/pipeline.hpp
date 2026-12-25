@@ -17,6 +17,9 @@ struct ConversionConfig {
     std::vector<LayerFilter> layers;    // Optional: include all layers if empty
     MebesMode mode = MebesMode::Mode5;
     double address_unit_um = 0.001;     // Target MEBES address unit in micrometers (default 1 nm)
+    double scale = 1.0;                 // Mask magnification (e.g. 1.0 = Wafer 1X, 4.0 = ASML 4X Reticle)
+    bool mirror_x = false;              // Horizontal flip (x -> -x)
+    bool mirror_y = false;              // Vertical flip (y -> -y)
     uint32_t stripe_height = 1024;      // Stripe height in AU
     bool merge_adjacent = true;
     std::string pattern_name;           // Optional: defaults to top cell name

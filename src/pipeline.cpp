@@ -10,6 +10,9 @@ ConversionReport GdsToMebesPipeline::convert(const ConversionConfig& cfg) {
     if (cfg.address_unit_um <= 0.0) {
         throw std::invalid_argument("address_unit_um must be > 0");
     }
+    if (cfg.scale <= 0.0) {
+        throw std::invalid_argument("scale must be > 0");
+    }
 
     // 1. Read GDSII binary file
     GdsLibrary lib = GdsReader::read_file(cfg.input_gds_path);
@@ -20,7 +23,7 @@ ConversionReport GdsToMebesPipeline::convert(const ConversionConfig& cfg) {
     if (report.gds_dbu_um <= 0.0) {
         report.gds_dbu_um = 0.001; // fallback 1 nm
     }
-    report.coordinate_scale = report.gds_dbu_um / cfg.address_unit_um;
+    report.coordinate_scale = (report.gds_dbu_um / cfg.address_unit_um) * cfg.scale;
 
     // Resolve top cell name for reporting and pattern header
     std::string resolved_top = cfg.top_cell;
@@ -39,6 +42,8 @@ ConversionReport GdsToMebesPipeline::convert(const ConversionConfig& cfg) {
     flat_opts.top_cell = resolved_top;
     flat_opts.layers = cfg.layers;
     flat_opts.coordinate_scale = report.coordinate_scale;
+    flat_opts.mirror_x = cfg.mirror_x;
+    flat_opts.mirror_y = cfg.mirror_y;
 
     std::vector<Polygon> polygons = GdsFlattener::flatten(lib, flat_opts);
     report.polygon_count = polygons.size();

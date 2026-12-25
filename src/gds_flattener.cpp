@@ -71,7 +71,8 @@ void flatten_cell(const GdsLibrary& lib,
         throw std::runtime_error("Maximum GDS hierarchy depth exceeded (possible cyclic reference)");
     }
 
-    const double s = opts.coordinate_scale;
+    const double sx = opts.mirror_x ? -opts.coordinate_scale : opts.coordinate_scale;
+    const double sy = opts.mirror_y ? -opts.coordinate_scale : opts.coordinate_scale;
 
     for (const auto& bnd : cell.boundaries) {
         if (!matches_filters(opts.layers, bnd.layer, bnd.datatype)) continue;
@@ -83,7 +84,7 @@ void flatten_cell(const GdsLibrary& lib,
         poly.vertices.reserve(bnd.points.size());
         for (const auto& p : bnd.points) {
             Point2D tp = xform.apply(static_cast<double>(p.x), static_cast<double>(p.y));
-            poly.vertices.push_back(Point2D{tp.x * s, tp.y * s});
+            poly.vertices.push_back(Point2D{tp.x * sx, tp.y * sy});
         }
         poly.normalize();
         if (poly.vertices.size() >= 3 && poly.area() > 1e-12) {
@@ -101,7 +102,7 @@ void flatten_cell(const GdsLibrary& lib,
         poly.vertices.reserve(box.points.size());
         for (const auto& p : box.points) {
             Point2D tp = xform.apply(static_cast<double>(p.x), static_cast<double>(p.y));
-            poly.vertices.push_back(Point2D{tp.x * s, tp.y * s});
+            poly.vertices.push_back(Point2D{tp.x * sx, tp.y * sy});
         }
         poly.normalize();
         if (poly.vertices.size() >= 3 && poly.area() > 1e-12) {
@@ -116,8 +117,8 @@ void flatten_cell(const GdsLibrary& lib,
 
         for (auto& v : local_poly.vertices) {
             Point2D tp = xform.apply(v.x, v.y);
-            v.x = tp.x * s;
-            v.y = tp.y * s;
+            v.x = tp.x * sx;
+            v.y = tp.y * sy;
         }
         local_poly.normalize();
         if (local_poly.vertices.size() >= 3 && local_poly.area() > 1e-12) {

@@ -46,6 +46,9 @@ struct BatchConfig {
     std::string top_cell;
     MebesMode default_mode = MebesMode::Mode5;
     double default_address_unit_um = 0.001;
+    double default_scale = 1.0;          // 1.0 = Wafer 1X, 4.0 = ASML 4X Reticle
+    bool mirror_x = false;               // Horizontal flip (x -> -x)
+    bool mirror_y = false;               // Vertical flip (y -> -y)
     uint32_t default_stripe_height = 1024;
     bool merge_adjacent = true;
     std::vector<BatchJob> jobs;

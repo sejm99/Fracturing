@@ -1,0 +1,83 @@
+# Changelog — GDS2MEBES Studio (`Fracturing`)
+
+이 문서는 **GDS2MEBES Studio**의 모든 기능 추가, 버그 수정, 개선 이력을 시간순(최신순)으로 관리합니다.  
+**만든이 (Author):** DBH 서정민 (`sejm21@gmail.com`)
+
+---
+
+## [Unreleased]
+
+- (다음 변경 사항이 여기에 기록됩니다)
+
+---
+
+## [2026-12-25] — v1.1 (UX 개선, 코너·엣지 측정, 4X/5X 스케일링 & OASIS 출력 스케일)
+
+- 히스토리 관리용 `CHANGELOG.md` 문서 최초 생성 (앞으로 모든 변경 사항 누적 기록)
+- **측정 결과 패널 하단 배치**: 좁은 우측 사이드바에서 캔버스 하단 전체 너비 패널로 이동해 측정 결과를 한 줄로 넓게 표시
+- **이동량 표시 강화**: DB 파일 개별 이동 시 누적 이동 배지(`누적 이동: ΔX, ΔY µm`) 및 하단 상태바 이동량 표시, 마우스 화면 이동(Pan) 시 실시간 이동량(`화면 이동: ΔX, ΔY µm`) 표시
+- **뷰어 메뉴/패널 명칭 정리**: `파일 오픈`, `다른 이름으로 저장`, `Layer Info`로 간결하게 변경
+- **사이드바 정리**: 불필요한 `Job Deck 원문 (.jb)` 패널 제거
+- **원코너↔원엣지 측정 추가 (`🎯↔ 코너·엣지`, 단축키 `X`)**: 1번째 클릭 꼭짓점 스냅 → 2번째 클릭 대상 엣지 스냅으로 코너-엣지 수직 거리(`[C2E]`) 측정
+- **4X/5X 마스크 스케일링 & 반전(Mirror) 지원**: Fracturing 파이프라인·`batch.txt`(`scale`, `mirror_x`, `mirror_y`)·CLI(`--scale`, `--mirror-x`, `--mirror-y`)·GUI에 1X/2X/4X(ASML Reticle)/5X 배율 및 X/Y 반전 옵션 추가
+- **뷰어 DB 그룹별 `×4` / `×0.25` / `×5` / `×0.2` 배율 토글**: 1X GDS와 4X/5X MEBES·Job Deck 오버랩 비교 지원 (`↺ 원복` 시 이동·배율 일괄 복원)
+- **OASIS (`.oas`) 출력 스케일 옵션**: `다른 이름으로 저장` 시 `0.25`(4X→1X), `0.2`(5X→1X), `4.0`, `5.0` 또는 사용자 지정 배율로 Job Deck·MEBES를 바로 1X Wafer 스케일 `.oas`로 변환 저장 가능
+- **Stripe 오버레이 기본값 OFF**: 화면 가독성 향상을 위해 `Stripe[S]` 기본 꺼짐 설정 (필요 시 `S` 키로 즉시 토글)
+
+---
+
+## [2026-12-25]
+
+### `6f4a21c` — 줄자 센터 좌표 & DB 파일별 개별 기준 좌표 이동/센터 정렬
+- **줄자 센터 좌표 표시**: 모든 거리 측정(줄자 / 45° / 코너↔코너 / 엣지↔엣지)에 중점 십자(`+`) 마커 및 `C=(cx, cy)` µm 좌표 출력
+- **DB 파일(그룹)별 개별 좌표 이동**: 각 파일 그룹(`GDS`, `Job Deck`, `MEBES`, `OASIS`)별로 `🎯 센터→(0,0)`, `⇄ 이동(dX, dY 또는 c:X,Y)`, `↺ 원복` 지원
+- **OASIS 저장 연동**: 뷰어에서 이동/정렬한 DB 파일 오프셋이 `다른 이름으로 저장 (.oas)` 출력에도 그대로 반영
+
+### `4e12fb0` — MEBES 원자적 파일 쓰기 & 내용 기반 포맷 자동 감지
+- **MEBES 원자적 쓰기**: 메모리 버퍼에 인코딩 완료 후 디스크에 기록해 변환 실패 시 0바이트 잔여 파일 생성 방지
+- **내용 기반 포맷 감지 (`detect_format_by_content`)**: 확장자가 `.ASML_02_x` 등 특수한 Job Deck 파일도 Magic Bytes 및 ASCII 텍스트 분석으로 GDS / OASIS / MEBES / Job Deck 자동 판별
+
+### `8bc4964` — Linux 멀티유저 동시 실행 안전성 & 덴시티/OASIS 정확도 보강
+- **멀티유저 포트/세션 격리**: 100개 포트 탐색 후 OS 커널 자동 빈 포트(`port=0`) 폴백, Windows `SO_EXCLUSIVEADDRUSE`, `/tmp/gds2mebes_u<UID>_p<PID>_<PORT>/` 격리 폴더(권한 `0700`) 및 종료 시 RAII 자동 삭제
+- **로컬 덴시티 정확도 개선**: 비직사각형 도형에 `poly_area / bbox_area` 보정 계수 적용
+- **OASIS 리더 호환성 강화**: 외부 툴 `.oas` 파일의 `TEXT`, `PROPERTY` 레코드 안전 처리
+
+### `1f548be` — 독립 전용 앱 창(Standalone App Window) 모드
+- 기존 브라우저 탭 대신 전용 프로필 + `--app` 모드로 주소창/탭 없는 독립 데스크톱 창 실행 (Windows Edge/Chrome, Linux/macOS Chromium/Chrome/Edge 지원)
+- 전용 창 닫기(`X`) 시 백그라운드 서버 프로세스 자동 종료
+
+### `b9df4ec` — CAD 단축키, 레이어 그룹화 & 방향별 드래그 줌
+- **레이어 목록 그룹화**: 파일·포맷(`GDS`, `OASIS`, `MEBES`, `JOB DECK`)별 그룹 헤더(전체 ON/OFF, 접기/펼치기, 그룹 삭제) + `L1:0` 레이어 번호 배지 강조 표시
+- **왼쪽 마우스 방향별 드래그 줌**: 위→아래 드래그 확대(Zoom In), 아래→위 드래그 축소(Zoom Out), 우클릭 드래그 이동(Pan)
+- **CAD 단축키**: `Z`(줌), `P`(이동), `F`(전체맞춤), `R`(줄자), `4`(45°), `C`(코너), `E`(엣지), `A`(각도), `K`(측정 지우기), `D`(덴시티맵), `S`(Stripe), `O`(외곽선), `I`(채우기), `+/-`, 화살표, `ESC`
+
+### `5c71b6a` — 툴 내장 사용 매뉴얼 & 제작자 정보
+- GUI 상단 `📖 사용 매뉴얼` 탭 추가 (빠른 시작, Batch, 뷰어, 측정/단축키, 덴시티/OASIS, CLI 요약)
+- GUI, CLI `--help`, `README.md`에 제작자 정보(`DBH 서정민 · sejm21@gmail.com`) 반영
+
+### `4e85921` — 칩 면적 & 패턴 덴시티 텍스트(`.txt`) 리포트 출력
+- `DensityAnalyzer` 백엔드 추가 (Chip BBox/Area, Pattern Area, Global Density, 레이어별 분석, `N×N` 로컬 덴시티 Min/Max/Avg/StdDev 및 매트릭스)
+- GUI `리포트 (.txt)` 다운로드 버튼(8×8 / 16×16 / 32×32 선택) 및 CLI `--density <file> --density-out <report.txt> --grid <N>` 추가
+
+### `5fab27d` — 멀티 포맷 오버랩 CAD 뷰어, 측정 도구, 덴시티 히트맵 & OASIS(`.oas`) 저장
+- SEMI P39 **OASIS (`.oas`)** 바이너리 리더/라이터(`OasisIO`) 구현
+- GDS / OASIS / MEBES / Job Deck 동시 오버랩 뷰어 (색상·투명도·ON/OFF 제어)
+- 칩 면적·글로벌/로컬 덴시티 히트맵(16×16) 오버레이
+- 측정 도구 6종 (이동, 박스줌, 자유 줄자, 45° 스냅, 코너↔코너 스냅, 엣지↔엣지 스냅, 3점 각도)
+- 뷰어에 열린 레이어들을 표준 `.oas` 파일로 `다른 이름으로 저장` 기능 추가
+
+### `7f4a44f` — MEBES 12.2 파일명 규칙, MEBES 뷰어 & Job Deck(`.jb`) 뷰어
+- MEBES 표준 **12.2 파일명 규칙**(이름 최대 12자 + 확장자 2자) 검증 및 자동 맞춤 기능 추가
+- `JobDeckParser` 구현 (`.jb`/`.job` 파싱 및 Batch 결과에서 `mask_job.jb` 자동 생성)
+- HTML5 Canvas 2D MEBES / Job Deck 뷰어 및 CLI `--view`, `--view-job` 추가
+
+### `0b87eca` — 내장 GUI 스튜디오, 다중 레이어 Batch 텍스트 모드 & GDS 스캐너
+- `BatchRunner` 구현 (`batch.txt` 기반 다중 레이어 일괄 변환, 사용자 지정 출력 파일명, `1:0+2:0` 병합 지원)
+- GDS 셀/레이어 자동 스캐너 (`--scan`, `--gen-batch`)
+- 크로스 플랫폼 내장 로컬 HTTP GUI 서버 (`GuiServer`, 인자 없이 실행 시 자동 오픈)
+
+### `4a61923` — 최초 구현: GDSII → MEBES (Mode 4 / Mode 5) Fracturing 엔진 & CI
+- 순수 C++20 GDSII 바이너리 리더(`BOUNDARY`/`BOX`/`PATH`/`SREF`/`AREF`), 계층 Flattener
+- Horizontal Scanline 사다리꼴 Fracturer + 인접 사다리꼴 병합 + Stripe Slicer
+- MEBES Mode 4(16-bit) / Mode 5(32-bit) 2048-byte 섹터 바이너리 라이터 & 검증용 리더
+- CMake 빌드, 단위·통합 테스트 스위트, GitHub Actions 멀티 OS(Windows/Linux/macOS) 자동 빌드 구성

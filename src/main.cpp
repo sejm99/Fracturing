@@ -298,6 +298,12 @@ int main(int argc, char** argv) {
                 else throw std::invalid_argument("MEBES mode must be 4 or 5");
             } else if (arg == "-a" || arg == "--au") {
                 cfg.address_unit_um = std::stod(need_value(arg));
+            } else if (arg == "--scale") {
+                cfg.scale = std::stod(need_value(arg));
+            } else if (arg == "--mirror-x") {
+                cfg.mirror_x = true;
+            } else if (arg == "--mirror-y") {
+                cfg.mirror_y = true;
             } else if (arg == "-s" || arg == "--stripe") {
                 cfg.stripe_height = static_cast<uint32_t>(std::stoul(need_value(arg)));
             } else if (arg == "-n" || arg == "--name") {

@@ -165,6 +165,14 @@ BatchConfig BatchRunner::parse_batch_text(const std::string& text) {
                 cfg.default_mode = static_cast<MebesMode>(m);
             } else if (key == "au" || key == "address_unit") {
                 cfg.default_address_unit_um = std::stod(val);
+            } else if (key == "scale" || key == "mag" || key == "magnification") {
+                cfg.default_scale = std::stod(val);
+            } else if (key == "mirror_x" || key == "flip_x") {
+                std::string lv = to_lower(val);
+                cfg.mirror_x = (lv == "true" || lv == "1" || lv == "yes" || lv == "on");
+            } else if (key == "mirror_y" || key == "flip_y") {
+                std::string lv = to_lower(val);
+                cfg.mirror_y = (lv == "true" || lv == "1" || lv == "yes" || lv == "on");
             } else if (key == "stripe" || key == "stripe_height") {
                 cfg.default_stripe_height = static_cast<uint32_t>(std::stoul(val));
             } else if (key == "merge" || key == "merge_adjacent") {
@@ -228,6 +236,9 @@ std::string BatchRunner::to_batch_text(const BatchConfig& cfg) {
     }
     oss << "mode = " << static_cast<int>(cfg.default_mode) << "\n"
         << "au = " << cfg.default_address_unit_um << "\n"
+        << "scale = " << cfg.default_scale << "\n"
+        << "mirror_x = " << (cfg.mirror_x ? "true" : "false") << "\n"
+        << "mirror_y = " << (cfg.mirror_y ? "true" : "false") << "\n"
         << "stripe = " << cfg.default_stripe_height << "\n"
         << "merge = " << (cfg.merge_adjacent ? "true" : "false") << "\n\n"
         << "# Jobs (Layer, Output MEBES Name, Pattern Name)\n";
@@ -372,6 +383,9 @@ std::vector<BatchJobResult> BatchRunner::run(const BatchConfig& cfg) {
             conv.layers = job.layers;
             conv.mode = job.mode.value_or(cfg.default_mode);
             conv.address_unit_um = job.address_unit_um.value_or(cfg.default_address_unit_um);
+            conv.scale = cfg.default_scale;
+            conv.mirror_x = cfg.mirror_x;
+            conv.mirror_y = cfg.mirror_y;
             conv.stripe_height = job.stripe_height.value_or(cfg.default_stripe_height);
             conv.merge_adjacent = cfg.merge_adjacent;
             conv.pattern_name = job.pattern_name.empty()

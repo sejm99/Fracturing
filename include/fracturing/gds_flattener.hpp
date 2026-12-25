@@ -22,7 +22,9 @@ struct LayerFilter {
 struct FlattenOptions {
     std::string top_cell;               // If empty, auto-detect single top cell
     std::vector<LayerFilter> layers;    // If empty, include all layers
-    double coordinate_scale = 1.0;      // Multiplier applied to GDS DBU -> target units (e.g. AU)
+    double coordinate_scale = 1.0;      // Multiplier applied to GDS DBU -> target units (e.g. AU * mask_scale)
+    bool mirror_x = false;              // Horizontal flip (x -> -x) for mask chrome-side mirroring
+    bool mirror_y = false;              // Vertical flip (y -> -y)
     int max_hierarchy_depth = 128;
 };
 

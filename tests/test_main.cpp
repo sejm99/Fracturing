@@ -434,6 +434,48 @@ void test_density_report() {
                 "Text report should contain Local Density Matrix");
 }
 
+void test_mask_scale_4x_and_mirror() {
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "fracturing_4x_test";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+    const std::string gds_path = (tmp_dir / "wafer_1x.gds").string();
+    const std::string mebes_path = (tmp_dir / "MASK_4X.01").string();
+
+    {
+        std::ofstream ofs(gds_path, std::ios::binary | std::ios::trunc);
+        GdsTestWriter w(ofs);
+        w.write_header(600);
+        w.write_bgnlib();
+        w.write_libname("WAFER1X");
+        w.write_units(1e-3, 1e-9);
+        w.write_bgnstr();
+        w.write_strname("TOP");
+        // 100 nm x 200 nm rectangle at (10, 20) -> 1X area = 20000 nm^2
+        w.write_boundary(1, 0, {{10, 20}, {110, 20}, {110, 220}, {10, 220}, {10, 20}});
+        w.write_endstr();
+        w.write_endlib();
+    }
+
+    ConversionConfig cfg;
+    cfg.input_gds_path = gds_path;
+    cfg.output_mebes_path = mebes_path;
+    cfg.mode = MebesMode::Mode5;
+    cfg.address_unit_um = 0.001; // 1 nm
+    cfg.scale = 4.0;             // 4X ASML Reticle scale
+    cfg.mirror_x = true;         // Horizontal chrome-side mirror
+    cfg.stripe_height = 1024;
+
+    auto report = GdsToMebesPipeline::convert(cfg);
+    // 4X area = 16 * 20000 = 320000 AU^2
+    expect_near(report.output_area_au2, 320000.0, 1.0, "4X scaled MEBES area must be 16x Wafer 1X area");
+    // Mirrored X range: [10, 110] * (-4) = [-440, -40] -> origin_x = -440
+    expect_true(report.mebes.header.origin_x == -440, "Mirror X + 4X origin_x should be -440 AU");
+    expect_true(report.mebes.header.width_au == 400, "4X width should be 400 AU");
+    expect_true(report.mebes.header.height_au == 800, "4X height should be 800 AU");
+
+    std::filesystem::remove_all(tmp_dir);
+}
+
 } // namespace
 
 int main() {
@@ -445,6 +487,7 @@ int main() {
     test_mebes_12_2_and_job_deck();
     test_oasis_roundtrip();
     test_density_report();
+    test_mask_scale_4x_and_mirror();
 
     if (g_failures == 0) {
         std::cout << "All tests passed!\n";

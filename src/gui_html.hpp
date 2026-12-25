@@ -223,6 +223,22 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
         <label class="field">기본 Address Unit (µm)
           <input id="defaultAu" type="number" step="0.0001" value="0.001" />
         </label>
+        <label class="field">마스크 배율 (Scale)
+          <select id="defaultScale">
+            <option value="1" selected>1X (Wafer 원본)</option>
+            <option value="4">4X (ASML Reticle)</option>
+            <option value="5">5X (Stepper)</option>
+            <option value="2">2X</option>
+          </select>
+        </label>
+        <label class="field">반전 (Mirror)
+          <select id="defaultMirror">
+            <option value="none" selected>없음</option>
+            <option value="x">Mirror X (좌우 반전)</option>
+            <option value="y">Mirror Y (상하 반전)</option>
+            <option value="xy">Mirror XY (상하좌우)</option>
+          </select>
+        </label>
         <label class="field">기본 Stripe Height (AU)
           <input id="defaultStripe" type="number" step="64" value="1024" />
         </label>
@@ -312,10 +328,10 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
     <section class="card" style="padding:12px 16px;">
       <div class="row" style="justify-content:space-between;">
         <div class="row">
-          <button class="primary" onclick="document.getElementById('overlayFileInput').click()">+ 파일 오버랩 추가 (GDS / OAS / MEBES / JB)</button>
+          <button class="primary" onclick="document.getElementById('overlayFileInput').click()" title="GDS / OASIS / MEBES / Job Deck 파일 열기 (다중 오버랩 지원)">파일 오픈</button>
           <input id="overlayFileInput" type="file" multiple class="hidden" />
-          <button class="success" onclick="openExportOasModal()">다른 이름으로 저장 (.oas)</button>
-          <button class="danger small" onclick="clearAllOverlayLayers()">레이어 전체 비우기</button>
+          <button class="success" onclick="openExportOasModal()" title="열린 레이어를 OASIS (.oas) 파일로 저장">다른 이름으로 저장</button>
+          <button class="danger small" onclick="clearAllOverlayLayers()">전체 비우기</button>
         </div>
         <div class="row" style="flex:1;min-width:260px;max-width:520px;">
           <input id="overlayLocalPath" type="text" placeholder="로컬 파일 경로 (.gds, .oas, .00, .jb)" style="flex:1;" />
@@ -335,6 +351,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <button id="tool_ruler" class="tool-btn" onclick="setTool('ruler')" title="두 점 자유 거리 측정 (단축키 R)">📏 줄자 [R]</button>
             <button id="tool_ruler45" class="tool-btn" onclick="setTool('ruler45')" title="0°/45°/90°/135° 스냅 측정 (단축키 4)">📐 45° [4]</button>
             <button id="tool_corner" class="tool-btn" onclick="setTool('corner')" title="도형 꼭짓점 자동 스냅 코너-투-코너 (단축키 C)">🎯 코너 [C]</button>
+            <button id="tool_c2e" class="tool-btn" onclick="setTool('c2e')" title="1) 코너(꼭짓점) → 2) 엣지(변) 수직거리 측정 (단축키 X)">🎯↔ 코너·엣지 [X]</button>
             <button id="tool_edge" class="tool-btn" onclick="setTool('edge')" title="도형 변 자동 스냅 엣지-투-엣지 수직거리 (단축키 E)">↔ 엣지 [E]</button>
             <button id="tool_angle" class="tool-btn" onclick="setTool('angle')" title="3점 클릭 각도 측정 (단축키 A)">∠ 각도 [A]</button>
           </div>
@@ -351,7 +368,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <label><input id="optOutline" type="checkbox" checked onchange="renderCanvas()" /> 외곽선[O]</label>
             <label><input id="optFill" type="checkbox" checked onchange="renderCanvas()" /> 채우기[I]</label>
             <label><input id="optMebesTypeColor" type="checkbox" onchange="renderCanvas()" /> MEBES색</label>
-            <label><input id="optStripes" type="checkbox" checked onchange="renderCanvas()" /> Stripe[S]</label>
+            <label><input id="optStripes" type="checkbox" onchange="renderCanvas()" /> Stripe[S]</label>
             <label><input id="optDensityMap" type="checkbox" onchange="toggleDensityMap()" /> 덴시티맵[D]</label>
             <label><input id="optAxis" type="checkbox" checked onchange="renderCanvas()" /> 원점/플레이트</label>
           </div>
@@ -363,11 +380,12 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
         <div class="viewer-statusbar">
           <span id="statusLayers">레이어: 0개</span>
           <span id="statusCursor">X: 0.000 µm, Y: 0.000 µm</span>
+          <span id="statusMove" style="color:var(--accent);">이동량: -</span>
           <span id="statusZoom">Scale: 1.00 px/µm</span>
         </div>
       </div>
 
-      <!-- Right Sidebar: Chip Area/Density + Overlay Layers + Measurements -->
+      <!-- Right Sidebar: Chip Area/Density + Overlay Layers -->
       <aside class="sidebar">
         <!-- Chip Area & Pattern Density -->
         <div class="panel-sec">
@@ -385,34 +403,28 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
           <div id="densityStats" class="muted">열린 레이어가 없습니다.</div>
         </div>
 
-        <!-- Overlay Layer Stack -->
+        <!-- Layer Info Stack -->
         <div class="panel-sec">
           <h3>
-            <span>오버랩 레이어 목록 (<span id="layerCountBadge">0</span>)</span>
+            <span>Layer Info (<span id="layerCountBadge">0</span>)</span>
           </h3>
           <div id="overlayLayerList" style="display:flex;flex-direction:column;gap:6px;">
             <div class="muted">GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.</div>
           </div>
         </div>
-
-        <!-- Measurements List -->
-        <div class="panel-sec">
-          <h3>
-            <span>측정 결과 (<span id="measCountBadge">0</span>)</span>
-            <button class="small" onclick="clearMeasurements()">초기화</button>
-          </h3>
-          <div id="measurementsList" style="display:flex;flex-direction:column;gap:5px;">
-            <div class="muted">상단 측정 도구를 선택해 캔버스를 클릭하세요.</div>
-          </div>
-        </div>
-
-        <!-- Job Deck Raw Source (if present) -->
-        <div id="jobRawPanel" class="panel-sec hidden">
-          <h3><span>Job Deck 원문 (.jb)</span></h3>
-          <pre id="jobRawPre"></pre>
-        </div>
       </aside>
     </div>
+
+    <!-- Bottom Full-Width Measurements Panel -->
+    <section class="card" style="padding:12px 16px;">
+      <div class="card-title" style="margin-bottom:8px;">
+        <span>📏 측정 결과 (<span id="measCountBadge">0</span>)</span>
+        <button class="small" onclick="clearMeasurements()">측정 전체 초기화 [K]</button>
+      </div>
+      <div id="measurementsList" style="display:flex;flex-direction:column;gap:5px;max-height:200px;overflow-y:auto;">
+        <div class="muted">상단 측정 도구를 선택해 캔버스를 클릭하면 결과가 여기에 표시됩니다.</div>
+      </div>
+    </section>
   </div>
 
   <!-- ==================== VIEW 3: BUILT-IN MANUAL ==================== -->
@@ -477,6 +489,7 @@ stripe = 1024
           <tr><td><b>📏 자유 줄자 [R]</b></td><td>두 점을 클릭해 유클리드 거리(<code>D</code>), <code>ΔX</code>, <code>ΔY</code>, 각도 측정 (1 µm 미만은 nm 자동 표시)</td></tr>
           <tr><td><b>📐 45° 측정 [4]</b></td><td>시작점 클릭 후 0° / 45° / 90° / 135° 방향으로 자동 스냅하여 대각선 및 직교 거리 측정</td></tr>
           <tr><td><b>🎯 코너↔코너 [C]</b></td><td>도형 꼭짓점에 커서를 대면 노란 마커로 자동 스냅 → 코너 간 정밀 거리 측정</td></tr>
+          <tr><td><b>🎯↔ 코너·엣지 [X]</b></td><td>1) 도형 꼭짓점(코너) 클릭 → 2) 대상 변(엣지) 클릭 → 코너에서 엣지까지 수직 거리 측정</td></tr>
           <tr><td><b>↔ 엣지↔엣지 [E]</b></td><td>첫 번째 엣지 클릭 → 두 번째 엣지 클릭(초록 하이라이트) → 두 변 사이 수직 거리(CD / Space) 측정</td></tr>
           <tr><td><b>∠ 각도 측정 [A]</b></td><td>첫 번째 점 → 꼭짓점(중심) → 세 번째 점 순서로 3점 클릭 → 끼인각 및 보각(°) 측정</td></tr>
           <tr><td><b>표시 토글 / 초기화</b></td><td><code>D</code>: 덴시티맵 · <code>S</code>: Stripe · <code>O</code>: 외곽선 · <code>I</code>: 채우기 · <code>K</code>: 측정 지우기 · <code>ESC</code>: 취소</td></tr>
@@ -533,6 +546,19 @@ gds2mebes --density design.gds --density-out density_report.txt --grid 16</pre>
       </label>
       <label class="field">Top Cell 이름
         <input id="oasCellName" type="text" value="TOP" />
+      </label>
+      <label class="field">출력 스케일 (Export Scale — Job Deck/MEBES → Wafer 1X 변환 시 0.25 또는 0.2 선택)
+        <div class="row" style="gap:6px;">
+          <select id="oasExportScalePreset" style="flex:1;" onchange="if(this.value!=='custom') document.getElementById('oasExportScale').value=this.value;">
+            <option value="1" selected>1.0 (현재 뷰어 상태 그대로)</option>
+            <option value="0.25">0.25 (4X Job Deck / MEBES → 1X Wafer)</option>
+            <option value="0.2">0.2 (5X Job Deck / MEBES → 1X Wafer)</option>
+            <option value="4">4.0 (1X Wafer → 4X Mask)</option>
+            <option value="5">5.0 (1X Wafer → 5X Mask)</option>
+            <option value="custom">직접 입력</option>
+          </select>
+          <input id="oasExportScale" type="number" step="0.01" value="1" style="width:90px;" oninput="document.getElementById('oasExportScalePreset').value='custom';" />
+        </div>
       </label>
       <label class="field">로컬 PC 경로에 직접 저장 (선택 — 비워두면 브라우저 다운로드)
         <input id="oasSavePath" type="text" placeholder="예: ./mebes_out/merged_layout.oas" />
@@ -643,6 +669,10 @@ function buildBatchTextFromUI() {
   if (top) lines.push(`top = ${top}`);
   lines.push(`mode = ${document.getElementById("defaultMode").value}`);
   lines.push(`au = ${document.getElementById("defaultAu").value}`);
+  lines.push(`scale = ${document.getElementById("defaultScale").value}`);
+  const mir = document.getElementById("defaultMirror").value;
+  lines.push(`mirror_x = ${mir === "x" || mir === "xy" ? "true" : "false"}`);
+  lines.push(`mirror_y = ${mir === "y" || mir === "xy" ? "true" : "false"}`);
   lines.push(`stripe = ${document.getElementById("defaultStripe").value}`);
   lines.push(`merge = ${document.getElementById("mergeAdjacent").value}`);
   lines.push("");
@@ -667,6 +697,9 @@ async function applyTextToTable() {
   if (data.output_dir) document.getElementById("outputDir").value = data.output_dir;
   document.getElementById("defaultMode").value = String(data.default_mode || 5);
   document.getElementById("defaultAu").value = String(data.default_au || 0.001);
+  if (data.default_scale) document.getElementById("defaultScale").value = String(data.default_scale);
+  document.getElementById("defaultMirror").value =
+    (data.mirror_x && data.mirror_y) ? "xy" : (data.mirror_x ? "x" : (data.mirror_y ? "y" : "none"));
   document.getElementById("defaultStripe").value = String(data.default_stripe || 1024);
   document.getElementById("mergeAdjacent").value = data.merge_adjacent ? "true" : "false";
   jobs = (data.jobs || []).map(j => ({
@@ -879,7 +912,7 @@ function setTool(t) {
   snapPreview = null;
   boxZoomStart = null;
   boxZoomCur = null;
-  for (const id of ["pan", "boxzoom", "ruler", "ruler45", "corner", "edge", "angle"]) {
+  for (const id of ["pan", "boxzoom", "ruler", "ruler45", "corner", "c2e", "edge", "angle"]) {
     document.getElementById("tool_" + id).classList.toggle("active", id === t);
   }
   const hints = {
@@ -888,6 +921,7 @@ function setTool(t) {
     ruler: "시작점과 끝점을 차례로 클릭하세요 (ESC: 취소)",
     ruler45: "시작점 클릭 후 0°/45°/90°/135° 방향으로 스냅됩니다",
     corner: "도형 꼭짓점에 가까이 대면 자동 스냅됩니다 (2점 클릭)",
+    c2e: "1) 도형 꼭짓점(코너) 클릭 → 2) 대상 변(엣지) 클릭 (수직 거리 측정)",
     edge: "첫 번째 엣지 클릭 → 두 번째 엣지 클릭 (수직 거리 측정)",
     angle: "첫 번째 점 → 꼭짓점(중심) → 세 번째 점 클릭 (3점 각도)"
   };
@@ -906,11 +940,8 @@ function appendOverlayLayers(newLayers, switchToViewer) {
     L.visible = true;
     L.shiftX = 0.0;
     L.shiftY = 0.0;
+    L.scaleFactor = 1.0;
     overlayLayers.push(L);
-    if (L.raw_text) {
-      document.getElementById("jobRawPanel").classList.remove("hidden");
-      document.getElementById("jobRawPre").textContent = L.raw_text;
-    }
   }
   renderLayerSidebar();
   recalcDensity();
@@ -923,7 +954,6 @@ function clearAllOverlayLayers() {
   overlayLayers = [];
   collapsedGroups = {};
   densityGrid = null;
-  document.getElementById("jobRawPanel").classList.add("hidden");
   renderLayerSidebar();
   recalcDensity();
   renderCanvas();
@@ -940,12 +970,50 @@ function getGroupKey(L) {
   return `${(L.source_format || "mebes").toLowerCase()}::${L.source_file || L.name}`;
 }
 
+function fmtSigned(v) {
+  return (v >= 0 ? "+" : "") + v.toFixed(3);
+}
+
+function scaleGroup(groupKey, factor) {
+  if (!isFinite(factor) || factor <= 0 || factor === 1) return;
+  let newScale = 1.0;
+  let fname = groupKey.split("::").slice(1).join("::");
+  for (const L of overlayLayers) {
+    if (getGroupKey(L) !== groupKey) continue;
+    L.scaleFactor = (L.scaleFactor || 1.0) * factor;
+    newScale = L.scaleFactor;
+    L.shiftX = (L.shiftX || 0) * factor;
+    L.shiftY = (L.shiftY || 0) * factor;
+    L.bbox_um[0] *= factor; L.bbox_um[2] *= factor;
+    L.bbox_um[1] *= factor; L.bbox_um[3] *= factor;
+    L.pattern_area_um2 *= (factor * factor);
+    if (L.stripe_height_um) L.stripe_height_um *= factor;
+    if (L.origin_um && L.origin_um.length >= 2) {
+      L.origin_um[0] *= factor; L.origin_um[1] *= factor;
+    }
+    for (const s of L.shapes) {
+      for (let i = 1; i + 1 < s.length; i += 2) {
+        s[i] *= factor;
+        s[i + 1] *= factor;
+      }
+    }
+  }
+  const stEl = document.getElementById("statusMove");
+  if (stEl) stEl.textContent = `DB 배율 [${fname}]: ×${factor} (누적 배율: ${newScale}X)`;
+  renderLayerSidebar();
+  recalcDensity();
+  fitView();
+}
+
 function applyGroupDelta(groupKey, dx, dy) {
   if (!isFinite(dx) || !isFinite(dy) || (dx === 0 && dy === 0)) return;
+  let totalSx = 0, totalSy = 0;
+  let fname = groupKey.split("::").slice(1).join("::");
   for (const L of overlayLayers) {
     if (getGroupKey(L) !== groupKey) continue;
     L.shiftX = (L.shiftX || 0) + dx;
     L.shiftY = (L.shiftY || 0) + dy;
+    totalSx = L.shiftX; totalSy = L.shiftY;
     L.bbox_um[0] += dx; L.bbox_um[2] += dx;
     L.bbox_um[1] += dy; L.bbox_um[3] += dy;
     if (L.origin_um && L.origin_um.length >= 2) {
@@ -957,6 +1025,10 @@ function applyGroupDelta(groupKey, dx, dy) {
         s[i + 1] += dy;
       }
     }
+  }
+  const stEl = document.getElementById("statusMove");
+  if (stEl) {
+    stEl.textContent = `DB 이동 [${fname}]: ΔX=${fmtSigned(dx)}, ΔY=${fmtSigned(dy)} µm (누적: ${fmtSigned(totalSx)}, ${fmtSigned(totalSy)} µm)`;
   }
   renderLayerSidebar();
   recalcDensity();
@@ -987,13 +1059,14 @@ function centerGroupToOrigin(groupKey) {
 }
 
 function resetGroupShift(groupKey) {
-  let sx = 0, sy = 0;
+  let sx = 0, sy = 0, sc = 1.0;
   for (const L of overlayLayers) {
     if (getGroupKey(L) === groupKey) {
-      sx = L.shiftX || 0; sy = L.shiftY || 0; break;
+      sx = L.shiftX || 0; sy = L.shiftY || 0; sc = L.scaleFactor || 1.0; break;
     }
   }
-  applyGroupDelta(groupKey, -sx, -sy);
+  if (Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9) applyGroupDelta(groupKey, -sx, -sy);
+  if (Math.abs(sc - 1.0) > 1e-9) scaleGroup(groupKey, 1.0 / sc);
   fitView();
 }
 
@@ -1083,8 +1156,9 @@ function renderLayerSidebar() {
     const collapsed = !!collapsedGroups[g.key];
     const encKey = esc(g.key);
     const firstL = g.items[0].L;
-    const sx = firstL.shiftX || 0, sy = firstL.shiftY || 0;
+    const sx = firstL.shiftX || 0, sy = firstL.shiftY || 0, sc = firstL.scaleFactor || 1.0;
     const shifted = (Math.abs(sx) > 1e-6 || Math.abs(sy) > 1e-6);
+    const scaled = (Math.abs(sc - 1.0) > 1e-6);
 
     const itemsHtml = collapsed ? "" : g.items.map(({ L, idx }) => {
       const layerBadge = (g.fmt === "gds" || g.fmt === "oasis")
@@ -1125,10 +1199,14 @@ function renderLayerSidebar() {
           <div class="row" style="gap:4px;">
             <button class="small" style="padding:2px 6px;font-size:10.5px;" title="이 DB 파일의 중심을 원점 (0,0)으로 이동" onclick="centerGroupToOrigin('${encKey}')">🎯 센터→(0,0)</button>
             <button class="small" style="padding:2px 6px;font-size:10.5px;" title="이 DB 파일만 임의 좌표(dX,dY 또는 c:X,Y)로 이동" onclick="promptGroupMove('${encKey}')">⇄ 이동</button>
-            ${shifted ? `<button class="small" style="padding:2px 6px;font-size:10.5px;" title="오프셋 원복" onclick="resetGroupShift('${encKey}')">↺ 원복</button>` : ''}
+            <button class="small" style="padding:2px 5px;font-size:10.5px;" title="1X GDS를 4X 마스크 스케일로 확대" onclick="scaleGroup('${encKey}', 4)">×4</button>
+            <button class="small" style="padding:2px 5px;font-size:10.5px;" title="4X MEBES/Job Deck을 1X Wafer 스케일로 축소" onclick="scaleGroup('${encKey}', 0.25)">×0.25</button>
+            <button class="small" style="padding:2px 5px;font-size:10.5px;" title="1X GDS를 5X 마스크 스케일로 확대" onclick="scaleGroup('${encKey}', 5)">×5</button>
+            <button class="small" style="padding:2px 5px;font-size:10.5px;" title="5X MEBES/Job Deck을 1X Wafer 스케일로 축소" onclick="scaleGroup('${encKey}', 0.2)">×0.2</button>
+            ${(shifted || scaled) ? `<button class="small" style="padding:2px 6px;font-size:10.5px;" title="이동 및 배율 원복" onclick="resetGroupShift('${encKey}')">↺ 원복</button>` : ''}
           </div>
-          ${shifted ? `<span style="font-size:10px;font-family:monospace;color:var(--accent);">Δ(${sx.toFixed(1)},${sy.toFixed(1)})</span>` : ''}
         </div>
+        ${(shifted || scaled) ? `<div style="margin-left:4px;padding:3px 7px;border-radius:5px;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.3);font-size:11px;font-family:monospace;color:var(--accent);">${scaled ? `배율: ${sc}X ` : ''}${shifted ? `이동: ΔX=${fmtSigned(sx)}, ΔY=${fmtSigned(sy)} µm` : ''}</div>` : ''}
         ${itemsHtml}
       </div>`;
   }).join("");
@@ -1537,11 +1615,19 @@ function renderCanvas() {
   }
 
   // Active in-progress measurement preview
-  const curPt = snapPreview ? { x: snapPreview.x, y: snapPreview.y } : { x: cam.mouseWx, y: cam.mouseWy };
-  if (pendingPts.length === 1 && (activeTool === "ruler" || activeTool === "ruler45" || activeTool === "corner" || activeTool === "edge")) {
+  const curPt = snapPreview ? { x: snapPreview.x, y: snapPreview.y, edge: snapPreview.edge } : { x: cam.mouseWx, y: cam.mouseWy };
+  if (pendingPts.length === 1 && (activeTool === "ruler" || activeTool === "ruler45" || activeTool === "corner" || activeTool === "c2e" || activeTool === "edge")) {
     let p2 = curPt;
     if (activeTool === "ruler45") p2 = snap45(pendingPts[0], curPt.x, curPt.y);
-    else if (activeTool === "edge" && pendingPts[0].edge) {
+    else if (activeTool === "c2e") {
+      if (curPt.edge) {
+        const foot = projectPointToLine(pendingPts[0].x, pendingPts[0].y, curPt.edge);
+        drawRulerOverlay(pendingPts[0], foot, formatDistLabel(pendingPts[0], foot, "[C2E] "), true);
+      } else {
+        drawRulerOverlay(pendingPts[0], curPt, "대상 엣지(변) 클릭", true);
+      }
+      p2 = null;
+    } else if (activeTool === "edge" && pendingPts[0].edge) {
       const proj = projectPointToLine(curPt.x, curPt.y, pendingPts[0].edge);
       drawRulerOverlay(proj, curPt, formatDistLabel(proj, curPt, "[Edge] "), true);
       p2 = null;
@@ -1603,7 +1689,7 @@ function renderCanvas() {
     ctx.fillStyle = "#64748b";
     ctx.font = "14px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("GDS / OASIS / MEBES / Job Deck 파일을 드래그하거나 '+ 파일 오버랩 추가'를 클릭하세요", w * 0.5, h * 0.5);
+    ctx.fillText("GDS / OASIS / MEBES / Job Deck 파일을 드래그하거나 '파일 오픈'을 클릭하세요", w * 0.5, h * 0.5);
     ctx.textAlign = "left";
   }
 
@@ -1626,7 +1712,9 @@ canvas.addEventListener("mousedown", e => {
 
   // Right-click or Middle-click always pans, or Left-click in Pan mode
   if (e.button === 1 || e.button === 2 || activeTool === "pan") {
-    cam.dragging = true; cam.lastMx = e.clientX; cam.lastMy = e.clientY;
+    cam.dragging = true;
+    cam.lastMx = e.clientX; cam.lastMy = e.clientY;
+    cam.panStartX = cam.x; cam.panStartY = cam.y;
     canvas.style.cursor = "grabbing";
     return;
   }
@@ -1649,6 +1737,18 @@ canvas.addEventListener("mousedown", e => {
       const p2 = (activeTool === "ruler45") ? snap45(p1, pt.x, pt.y) : pt;
       const prefix = activeTool === "corner" ? "[C2C] " : (activeTool === "ruler45" ? "[45°] " : "");
       measurements.push({ type: "ruler", p1, p2, label: formatDistLabel(p1, p2, prefix) });
+      pendingPts = [];
+      renderMeasurementsList();
+    }
+    renderCanvas();
+  } else if (activeTool === "c2e") {
+    if (pendingPts.length === 0) {
+      pendingPts.push({ x: pt.x, y: pt.y });
+      snapPreview = null;
+    } else {
+      if (!pt.edge) { alert("두 번째 클릭은 대상 도형의 변(Edge) 가까이 클릭해주세요."); return; }
+      const foot = projectPointToLine(pendingPts[0].x, pendingPts[0].y, pt.edge);
+      measurements.push({ type: "ruler", p1: pendingPts[0], p2: foot, label: formatDistLabel(pendingPts[0], foot, "[C2E] ") });
       pendingPts = [];
       renderMeasurementsList();
     }
@@ -1726,14 +1826,20 @@ canvas.addEventListener("mousemove", e => {
     cam.x -= (e.clientX - cam.lastMx) / cam.scale;
     cam.y += (e.clientY - cam.lastMy) / cam.scale;
     cam.lastMx = e.clientX; cam.lastMy = e.clientY;
+    const stEl = document.getElementById("statusMove");
+    if (stEl && cam.panStartX !== undefined) {
+      const pdx = cam.x - cam.panStartX;
+      const pdy = cam.y - cam.panStartY;
+      stEl.textContent = `화면 이동: ΔX=${fmtSigned(pdx)} µm, ΔY=${fmtSigned(pdy)} µm`;
+    }
     renderCanvas();
   } else if (boxZoomStart) {
     boxZoomCur = { sx, sy, wx, wy };
     renderCanvas();
-  } else if (activeTool === "corner" || activeTool === "angle") {
+  } else if (activeTool === "corner" || activeTool === "angle" || (activeTool === "c2e" && pendingPts.length === 0)) {
     snapPreview = findNearestVertex(wx, wy, 16);
     renderCanvas();
-  } else if (activeTool === "edge") {
+  } else if (activeTool === "edge" || (activeTool === "c2e" && pendingPts.length === 1)) {
     snapPreview = findNearestEdge(wx, wy, 16);
     renderCanvas();
   } else if (pendingPts.length > 0) {
@@ -1762,6 +1868,7 @@ window.addEventListener("keydown", e => {
   else if (k === "r") { setTool("ruler"); e.preventDefault(); }
   else if (k === "4") { setTool("ruler45"); e.preventDefault(); }
   else if (k === "c") { setTool("corner"); e.preventDefault(); }
+  else if (k === "x") { setTool("c2e"); e.preventDefault(); }
   else if (k === "e") { setTool("edge"); e.preventDefault(); }
   else if (k === "a") { setTool("angle"); e.preventDefault(); }
   else if (k === "f" || e.key === "Home") { fitView(); e.preventDefault(); }
@@ -1822,15 +1929,16 @@ async function executeExportOas() {
 
   const ids = target.map(L => L.id).join(",");
   const shifts = target
-    .filter(L => Math.abs(L.shiftX || 0) > 1e-9 || Math.abs(L.shiftY || 0) > 1e-9)
-    .map(L => `${L.id}:${L.shiftX || 0}:${L.shiftY || 0}`)
+    .filter(L => Math.abs(L.shiftX || 0) > 1e-9 || Math.abs(L.shiftY || 0) > 1e-9 || Math.abs((L.scaleFactor || 1.0) - 1.0) > 1e-9)
+    .map(L => `${L.id}:${L.shiftX || 0}:${L.shiftY || 0}:${L.scaleFactor || 1.0}`)
     .join(",");
   let fname = document.getElementById("oasFileName").value.trim() || "merged_layout.oas";
   if (!fname.toLowerCase().endsWith(".oas")) fname += ".oas";
   const cell = document.getElementById("oasCellName").value.trim() || "TOP";
+  const exportScale = parseFloat(document.getElementById("oasExportScale").value || "1") || 1;
   const savePath = document.getElementById("oasSavePath").value.trim();
 
-  const url = `/api/export-oas?ids=${encodeURIComponent(ids)}&shifts=${encodeURIComponent(shifts)}&name=${encodeURIComponent(fname)}&cell=${encodeURIComponent(cell)}&save_path=${encodeURIComponent(savePath)}`;
+  const url = `/api/export-oas?ids=${encodeURIComponent(ids)}&shifts=${encodeURIComponent(shifts)}&export_scale=${encodeURIComponent(exportScale)}&name=${encodeURIComponent(fname)}&cell=${encodeURIComponent(cell)}&save_path=${encodeURIComponent(savePath)}`;
   const resp = await fetch(url, { method: "POST" });
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ error: "Export failed" }));

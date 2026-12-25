@@ -38,6 +38,7 @@
   static void close_socket(SocketHandle s) { closesocket(s); }
 #else
   #include <arpa/inet.h>
+  #include <fcntl.h>
   #include <netinet/in.h>
   #include <sys/socket.h>
   #include <sys/wait.h>
@@ -680,11 +681,22 @@ void launch_dedicated_app_window(const std::string& url, uint16_t port,
         "/Applications/Chromium.app/Contents/MacOS/Chromium"
     };
   #else
+    const char* disp = std::getenv("DISPLAY");
+    const char* wayland = std::getenv("WAYLAND_DISPLAY");
+    if ((!disp || disp[0] == '\0') && (!wayland || wayland[0] == '\0')) {
+        std::cout << " Headless/SSH session detected (no DISPLAY).\n"
+                  << " Open " << url << " in your browser (or use SSH port forwarding: ssh -L "
+                  << port << ":127.0.0.1:" << port << " <server>).\n";
+        return;
+    }
+
     std::vector<std::string> candidates = {
         "/usr/bin/google-chrome",
         "/usr/bin/google-chrome-stable",
+        "/opt/google/chrome/chrome",
         "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
+        "/usr/local/bin/chromium",
         "/usr/bin/microsoft-edge",
         "/usr/bin/microsoft-edge-stable",
         "/usr/bin/brave-browser",
@@ -705,6 +717,12 @@ void launch_dedicated_app_window(const std::string& url, uint16_t port,
         std::string data_arg = "--user-data-dir=" + profile_str;
         pid_t pid = fork();
         if (pid == 0) {
+            int devnull = open("/dev/null", O_WRONLY);
+            if (devnull >= 0) {
+                dup2(devnull, STDOUT_FILENO);
+                dup2(devnull, STDERR_FILENO);
+                close(devnull);
+            }
             execl(browser_exe.c_str(), browser_exe.c_str(),
                   app_arg.c_str(),
                   data_arg.c_str(),
@@ -734,11 +752,56 @@ void launch_dedicated_app_window(const std::string& url, uint16_t port,
     int rc = std::system(cmd.c_str());
     (void)rc;
   #else
+    // Fallback for RHEL 8 / enterprise Linux where Firefox is the default browser
+    if (std::filesystem::exists("/usr/bin/firefox")) {
+        pid_t pid = fork();
+        if (pid == 0) {
+            int devnull = open("/dev/null", O_WRONLY);
+            if (devnull >= 0) {
+                dup2(devnull, STDOUT_FILENO);
+                dup2(devnull, STDERR_FILENO);
+                close(devnull);
+            }
+            execl("/usr/bin/firefox", "/usr/bin/firefox",
+                  "--new-window", url.c_str(),
+                  static_cast<char*>(nullptr));
+            _exit(127);
+        } else if (pid > 0) {
+            std::cout << " Browser launched (/usr/bin/firefox)\n";
+            return;
+        }
+    }
     std::string cmd = "xdg-open \"" + url + "\" >/dev/null 2>&1 &";
     int rc = std::system(cmd.c_str());
     (void)rc;
   #endif
 #endif
+}
+
+std::filesystem::path get_user_prefs_path() {
+    std::filesystem::path base;
+#ifdef _WIN32
+    char buf[MAX_PATH]{};
+    DWORD len = GetEnvironmentVariableA("APPDATA", buf, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        base = std::filesystem::path(buf) / "MaskStudio";
+    } else {
+        len = GetEnvironmentVariableA("USERPROFILE", buf, MAX_PATH);
+        if (len > 0 && len < MAX_PATH) {
+            base = std::filesystem::path(buf) / ".mask_studio";
+        } else {
+            base = std::filesystem::temp_directory_path() / "MaskStudio";
+        }
+    }
+#else
+    const char* home = std::getenv("HOME");
+    if (home && home[0] != '\0') {
+        base = std::filesystem::path(home) / ".config" / "mask_studio";
+    } else {
+        base = std::filesystem::temp_directory_path() / "mask_studio";
+    }
+#endif
+    return base / "workspace_prefs.json";
 }
 
 } // namespace
@@ -1167,6 +1230,42 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 } else {
                     send_response(client, 200, "OK", "application/json", "{\"mode\":\"none\"}");
                 }
+            } else if (req.method == "GET" && req.path == "/api/prefs") {
+                auto ppath = get_user_prefs_path();
+                std::string raw = "null";
+                if (std::filesystem::exists(ppath)) {
+                    std::ifstream ifs(ppath, std::ios::binary);
+                    std::string content((std::istreambuf_iterator<char>(ifs)),
+                                        std::istreambuf_iterator<char>());
+                    // Basic sanity check that it looks like a JSON object
+                    auto first_nz = content.find_first_not_of(" \t\r\n");
+                    if (first_nz != std::string::npos && content[first_nz] == '{') {
+                        raw = std::move(content);
+                    }
+                }
+                std::string body = "{\"path\":\"" + json_escape(ppath.string()) + "\",\"prefs\":" + raw + "}";
+                send_response(client, 200, "OK", "application/json", body);
+            } else if (req.method == "POST" && req.path == "/api/prefs") {
+                auto ppath = get_user_prefs_path();
+                std::error_code ec;
+                std::filesystem::create_directories(ppath.parent_path(), ec);
+                auto tmp_path = ppath;
+                tmp_path += ".tmp";
+                {
+                    std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
+                    if (!ofs) {
+                        throw std::runtime_error("Failed to open workspace prefs file for writing: " + ppath.string());
+                    }
+                    ofs.write(req.body.data(), static_cast<std::streamsize>(req.body.size()));
+                }
+                std::filesystem::rename(tmp_path, ppath, ec);
+                if (ec) {
+                    // Fallback if rename across existing file fails on Windows
+                    std::filesystem::remove(ppath, ec);
+                    std::filesystem::rename(tmp_path, ppath, ec);
+                }
+                send_response(client, 200, "OK", "application/json",
+                              "{\"ok\":true,\"path\":\"" + json_escape(ppath.string()) + "\"}");
             } else if (req.method == "POST" && req.path == "/api/shutdown") {
                 send_response(client, 200, "OK", "application/json", "{\"ok\":true}");
                 running = false;

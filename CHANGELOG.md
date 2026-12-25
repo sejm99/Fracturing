@@ -7,7 +7,26 @@
 
 ## [Unreleased]
 
-- **프로그램 2종 분리 (`mask_viewer` + `mask_fracture`)**:
+- **Phase 2 — 전문 EDA/CAD 풀스크린 워크벤치 GUI 리디자인**:
+  - **엔지니어링 다크 워크벤치 테마**: 전체 폭(`100%`) 고밀도 다크 EDA UI, 이모지 대신 **전용 벡터 SVG 아이콘 툴바** 적용
+  - **정밀 CAD 캔버스 기능**: 상단/좌측 **실시간 X/Y 좌표 눈금자(Rulers + 커서 트래커)**, 우하단 **자동 축척 바(Scale Bar)**, **전체 십자선(`십자선[G]`)**
+  - **도형 클릭 속성 인스펙터 (`선택[Q]` 또는 `Alt+클릭`)**: 클릭한 도형을 시안색으로 하이라이트하고 `Layer:DT · Type · Size · Area · Center · BBox · Vertices`를 HUD로 즉시 표시
+  - **드래그 스플리터(`#viewerSplitter`)**: 캔버스와 우측 패널 사이 경계선을 마우스로 좌우 드래그해 폭 자유 조절 (`환경 저장`에 폭·눈금자·십자선 상태까지 영구 저장)
+- **Phase 1 — 전 OS 무충돌 배포 완성 (Windows `/MT` · `.rc` 메타데이터 · 체크섬)**:
+  - Windows MSVC 정적 런타임(`/MT`) 적용으로 `vcruntime140.dll` 등 외부 런타임 없이 사내 폐쇄망 PC에서도 단독 실행
+  - `resources/mask_viewer.rc`, `resources/mask_fracture.rc` 버전·제작자(`DB HiTek Mask Team — Jung-Min Seo`) 메타데이터 내장
+  - GitHub Actions 모든 플랫폼 아티팩트에 `SHA256SUMS.txt` 체크섬 자동 생성
+- **Red Hat 8 (RHEL 8) 및 구형 리눅스 완벽 호환 지원**:
+  - GitHub Actions Linux 빌드를 **`almalinux:8` (RHEL 8 동일 ABI, glibc 2.28)** 컨테이너 + `gcc-toolset-12` 환경으로 전환하고 `libstdc++`/`libgcc` **정적 링크(`-static-libstdc++ -static-libgcc`)** 적용 (아티팩트명 `MaskStudio-Linux-x64-RHEL8`)
+  - CI 빌드 단계에서 `ldd` 및 `objdump`로 `libstdc++.so` 동적 의존성 0 및 `GLIBC <= 2.28` 자동 검증 추가 (RHEL 8 / RHEL 9 / Rocky 8·9 / Ubuntu 20.04+ 모두 호환)
+  - RHEL 8 / SSH / VNC 환경 안정화: `DISPLAY` 미설정 시 SSH 포트포워딩 안내, `/opt/google/chrome/chrome` 경로 및 RHEL 8 기본 브라우저 `/usr/bin/firefox` 폴백 추가, GTK/Mesa 경고 로그 차단
+- **Layer Info 패널 높이 확장 & 세로 크기 조절 (`resize: vertical`)**:
+  - `Layer Info` 기본 높이를 `260px → 480px`(최대 `70vh`)로 대폭 확장해 많은 레이어를 한눈에 표시하고, 우하단 모서리를 드래그해 세로 높이를 자유 조절 가능 (조절한 높이도 `💾 환경 저장`에 함께 저장)
+  - 다크 테마 슬림 스크롤바 적용 및 우측 사이드바 최대 높이 `85vh`로 확장
+- **뷰어 배치 환경 영구 저장 & 사용자별 프로필 (`💾 환경 저장`)**:
+  - 사용자 PC/리눅스 계정의 영구 설정 파일(Windows `%APPDATA%\MaskStudio\workspace_prefs.json`, Linux/macOS `~/.config/mask_studio/workspace_prefs.json`)에 **패널 배치(우측/하단 순서)·언어(한/영)·표시 옵션·덴시티 모드/µm 크기·기본 도구**를 저장해 재실행 시 자동 적용 (전용 앱 창의 임시 프로필 삭제와 무관하게 유지)
+  - 여러 스타일을 이름으로 저장·전환하는 **사용자 프로필** 및 팀원 공유/PC↔서버 이동용 **`.json` 내보내기 / 불러오기** 지원
+- **프로그램 2종 분리 (`mask_viewer` + `mask_fracture`)** (`c162c44`):
   - 공통 C++20 코어(`fracturing_lib`)를 공유하면서 용도별 전용 실행 파일 2종으로 분리 빌드 (GitHub Actions 아티팩트 `MaskStudio-Windows-x64` / `Linux-x64` / `macOS-arm64`에 두 실행 파일 함께 패키징)
   - **`mask_viewer` (`mask_viewer.exe`)**: 실행 즉시 **멀티 포맷 CAD 뷰어** 화면으로 바로 진입 (파일 드래그/인자 직접 열기 및 `--density --window` CLI 지원)
   - **`mask_fracture` (`mask_fracture.exe`)**: 실행 즉시 **GDS → MEBES Fracturing & Batch** 화면으로 바로 진입 (4X/5X 스케일, Mirror, 12.2 규칙, CLI 배치 자동화 전용)

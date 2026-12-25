@@ -15,128 +15,163 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
 <title>Mask Studio — Fracturing &amp; Multi-Format CAD Viewer</title>
 <style>
   :root {
-    --bg: #0f172a;
-    --card: #1e293b;
-    --card2: #273449;
-    --border: #334155;
-    --text: #f1f5f9;
-    --muted: #94a3b8;
+    --bg: #0b0f17;
+    --card: #121824;
+    --card2: #1a2334;
+    --border: #263248;
+    --text: #e2e8f0;
+    --muted: #8b9bb4;
     --accent: #38bdf8;
     --accent2: #0284c7;
     --ok: #22c55e;
     --err: #ef4444;
     --warn: #f59e0b;
+    --right-dock-w: 365px;
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg); color: var(--text); line-height: 1.45;
+    margin: 0; font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.4; font-size: 12.5px;
+    min-height: 100vh; display: flex; flex-direction: column;
   }
   header {
-    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
-    padding: 10px 22px; background: #0b1120; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    padding: 6px 14px; background: #080c13; border-bottom: 1px solid var(--border);
+    min-height: 40px;
   }
-  header h1 { margin: 0; font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  header h1 { margin: 0; font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }
   .badge {
-    font-size: 11px; padding: 3px 8px; border-radius: 999px;
-    background: rgba(56,189,248,0.15); color: var(--accent); font-weight: 600;
+    font-size: 10.5px; padding: 2px 7px; border-radius: 3px;
+    background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.28); color: var(--accent); font-weight: 600;
   }
-  .nav-tabs { display: flex; gap: 8px; }
+  .nav-tabs { display: flex; gap: 4px; }
   .nav-tab {
-    background: transparent; border: 1px solid var(--border); color: var(--muted);
-    padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+    padding: 4px 11px; border-radius: 4px; font-size: 12px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
   }
-  .nav-tab.active { background: var(--accent2); border-color: var(--accent2); color: #fff; }
-  main { max-width: 1440px; margin: 16px auto; padding: 0 18px 50px; display: flex; flex-direction: column; gap: 16px; }
+  .nav-tab:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  .nav-tab.active { background: var(--accent2); border-color: var(--accent); color: #fff; }
+  main {
+    width: 100%; max-width: none; margin: 0; padding: 8px 10px 12px;
+    display: flex; flex-direction: column; gap: 10px; flex: 1;
+  }
   .card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-    padding: 16px 20px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 5px;
+    padding: 12px 14px;
   }
   .card-title {
-    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
-    margin: 0 0 12px; font-size: 15px; font-weight: 700;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    margin: 0 0 10px; font-size: 13.5px; font-weight: 700;
   }
   .step-num {
     display: inline-flex; align-items: center; justify-content: center;
-    width: 22px; height: 22px; border-radius: 50%; background: var(--accent2);
-    color: #fff; font-size: 12px; margin-right: 8px;
+    width: 20px; height: 20px; border-radius: 3px; background: var(--accent2);
+    color: #fff; font-size: 11px; margin-right: 7px; font-weight: 700;
   }
   .dropzone {
-    border: 2px dashed var(--border); border-radius: 10px; padding: 20px;
-    text-align: center; cursor: pointer; transition: all .15s; background: rgba(15,23,42,0.4);
+    border: 1.5px dashed var(--border); border-radius: 5px; padding: 16px;
+    text-align: center; cursor: pointer; transition: all .15s; background: rgba(11,15,23,0.55);
   }
   .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: rgba(56,189,248,0.08); }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
-  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; }
+  label.field { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
   input[type="text"], input[type="number"], select, textarea {
-    background: #0f172a; color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 7px 9px; font-size: 13px; font-family: inherit;
+    background: #090d14; color: var(--text); border: 1px solid var(--border);
+    border-radius: 4px; padding: 5px 8px; font-size: 12px; font-family: inherit;
   }
-  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; width: 100%; min-height: 190px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; width: 100%; min-height: 180px; resize: vertical; }
   button {
     background: var(--card2); color: var(--text); border: 1px solid var(--border);
-    border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+    border-radius: 4px; padding: 5px 10px; font-size: 11.5px; font-weight: 600;
     cursor: pointer; transition: all .12s;
+    display: inline-flex; align-items: center; gap: 5px;
   }
-  button:hover { border-color: var(--accent); }
-  button.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  button:hover { border-color: var(--accent); background: #202c40; }
+  button.primary { background: var(--accent2); border-color: #0ea5e9; color: #fff; }
   button.primary:hover { background: #0369a1; }
   button.success { background: #15803d; border-color: #16a34a; color: #fff; }
   button.success:hover { background: #166534; }
-  button.danger { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
-  button.small { padding: 4px 8px; font-size: 11px; }
-  button.tool-btn { background: #172033; padding: 5px 10px; font-size: 12px; }
-  button.tool-btn.active { background: var(--accent2); border-color: var(--accent); color: #fff; }
+  button.danger { background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+  button.danger:hover { background: rgba(239,68,68,0.25); }
+  button.small { padding: 3px 7px; font-size: 11px; }
+  button.tool-btn { background: #131b2b; padding: 4px 8px; font-size: 11.5px; border-color: #263248; }
+  button.tool-btn:hover { border-color: var(--accent); color: #fff; }
+  button.tool-btn.active { background: var(--accent2); border-color: var(--accent); color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.15); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .svg-ico { width: 13px; height: 13px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
   .tab { background: transparent; border: 1px solid transparent; color: var(--muted); }
-  .tab.active { background: rgba(56,189,248,0.15); border-color: rgba(56,189,248,0.35); color: var(--accent); }
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; }
-  th { color: var(--muted); font-weight: 600; font-size: 11.5px; background: rgba(15,23,42,0.45); }
-  td input[type="text"], td input[type="number"], td select { width: 100%; padding: 4px 6px; font-size: 12px; }
+  .tab.active { background: rgba(56,189,248,0.14); border-color: rgba(56,189,248,0.35); color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 6px 7px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; background: rgba(9,13,20,0.65); }
+  td input[type="text"], td input[type="number"], td select { width: 100%; padding: 3px 6px; font-size: 11.5px; }
   .status-ok { color: var(--ok); font-weight: 700; }
   .status-err { color: var(--err); font-weight: 700; }
   .status-warn { color: var(--warn); font-weight: 600; font-size: 11px; }
   .info-bar {
-    display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; padding: 9px 13px;
+    display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; padding: 7px 11px;
     background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.25);
-    border-radius: 8px; font-size: 12.5px;
+    border-radius: 4px; font-size: 12px;
   }
   .hidden { display: none !important; }
-  .muted { color: var(--muted); font-size: 12px; }
+  .muted { color: var(--muted); font-size: 11.5px; }
 
-  /* CAD Viewer Layout & Cross-Dock Tile Grid */
-  .viewer-grid { display: grid; grid-template-columns: 1fr 355px; gap: 14px; align-items: stretch; }
-  .viewer-grid.layout-right-1 { grid-template-columns: 1fr 355px; }
-  .viewer-grid.layout-right-2 { grid-template-columns: 1fr 640px; }
+  /* Pro EDA CAD Viewer Workbench Layout & Draggable Splitter */
+  .viewer-grid { display: grid; grid-template-columns: 1fr 6px var(--right-dock-w); gap: 0; align-items: stretch; }
+  .viewer-grid.layout-right-1 { grid-template-columns: 1fr 6px var(--right-dock-w); }
+  .viewer-grid.layout-right-2 { grid-template-columns: 1fr 6px 640px; }
   .viewer-grid.layout-bottom-grid, .viewer-grid.right-empty { grid-template-columns: 1fr; }
-  body.panel-dragging .viewer-grid.right-empty { grid-template-columns: 1fr 220px; }
-  @media (max-width: 1200px) { .viewer-grid.layout-right-2 { grid-template-columns: 1fr; } }
-  @media (max-width: 1024px) { .viewer-grid, .viewer-grid.layout-right-1 { grid-template-columns: 1fr; } }
+  .viewer-grid.layout-bottom-grid .eda-splitter, .viewer-grid.right-empty .eda-splitter { display: none; }
+  body.panel-dragging .viewer-grid.right-empty { grid-template-columns: 1fr 6px 220px; }
+  @media (max-width: 1200px) { .viewer-grid.layout-right-2 { grid-template-columns: 1fr; } .viewer-grid.layout-right-2 .eda-splitter { display: none; } }
+  @media (max-width: 1024px) { .viewer-grid, .viewer-grid.layout-right-1 { grid-template-columns: 1fr; } .eda-splitter { display: none; } }
+  .eda-splitter {
+    cursor: col-resize; background: transparent; position: relative; transition: background 0.15s;
+  }
+  .eda-splitter::after {
+    content: ""; position: absolute; top: 50%; left: 2px; width: 2px; height: 36px;
+    transform: translateY(-50%); background: var(--border); border-radius: 2px;
+  }
+  .eda-splitter:hover, .eda-splitter.active { background: rgba(56,189,248,0.22); }
+  .eda-splitter:hover::after, .eda-splitter.active::after { background: var(--accent); }
   .canvas-box {
-    display: flex; flex-direction: column; background: #070b14;
-    border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    display: flex; flex-direction: column; background: #06090f;
+    border: 1px solid var(--border); border-radius: 4px; overflow: hidden; position: relative;
   }
   .viewer-toolbar {
-    display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between;
-    padding: 7px 10px; background: #111827; border-bottom: 1px solid var(--border); font-size: 12px;
+    display: flex; flex-wrap: wrap; gap: 5px; align-items: center; justify-content: space-between;
+    padding: 5px 8px; background: #0f1520; border-bottom: 1px solid var(--border); font-size: 11.5px;
   }
-  .viewer-toolbar label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: #cbd5e1; font-size: 11.5px; }
-  #viewerCanvas { width: 100%; height: 600px; display: block; background: #050811; }
+  .viewer-toolbar label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: #cbd5e1; font-size: 11px; }
+  .canvas-stage { position: relative; flex: 1; display: flex; min-height: 0; }
+  #viewerCanvas { width: 100%; height: calc(100vh - 215px); min-height: 520px; display: block; background: #05080f; }
+  .inspect-hud {
+    position: absolute; left: 30px; bottom: 10px; z-index: 15;
+    background: rgba(11, 16, 26, 0.92); border: 1px solid rgba(56,189,248,0.55);
+    border-radius: 4px; padding: 7px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px; color: #e2e8f0; max-width: 420px; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+  }
   .viewer-statusbar {
     display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
-    padding: 6px 12px; background: #111827; border-top: 1px solid var(--border);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; color: var(--muted);
+    padding: 4px 10px; background: #0b101a; border-top: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: var(--muted);
   }
   .sidebar {
-    background: #131c2e; border: 1px solid var(--border); border-radius: 10px;
-    padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 700px; overflow-y: auto;
+    background: #0f1521; border: 1px solid var(--border); border-radius: 4px;
+    padding: 8px; display: flex; flex-direction: column; gap: 8px;
+    max-height: calc(100vh - 130px); overflow-y: auto;
+    scrollbar-color: #334155 #0b1120; scrollbar-width: thin;
     transition: border-color 0.15s, background 0.15s;
   }
+  #overlayLayerList, #measurementsList {
+    scrollbar-color: #334155 #0b1120; scrollbar-width: thin;
+  }
   .sidebar.grid-tiles {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
     align-content: start; max-height: none; overflow-y: visible;
   }
   .sidebar.dock-empty { display: none; }
@@ -145,40 +180,44 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
     border: 2px dashed rgba(56,189,248,0.55); background: rgba(56,189,248,0.06);
   }
   .dock-bottom {
-    background: #131c2e; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start;
+    background: #0f1521; border: 1px solid var(--border); border-radius: 4px; padding: 8px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-content: start;
     transition: border-color 0.15s, background 0.15s, min-height 0.15s;
   }
   .dock-bottom.dock-empty {
     display: flex; align-items: center; justify-content: center;
-    padding: 8px 14px; min-height: 36px;
-    background: rgba(19,28,46,0.45); border: 1.5px dashed rgba(148,163,184,0.32);
+    padding: 5px 12px; min-height: 30px;
+    background: rgba(15,21,33,0.45); border: 1px dashed rgba(148,163,184,0.28);
   }
   body.panel-dragging .dock-bottom.dock-empty {
-    min-height: 78px; border: 2px dashed rgba(56,189,248,0.75); background: rgba(56,189,248,0.09);
+    min-height: 70px; border: 2px dashed rgba(56,189,248,0.75); background: rgba(56,189,248,0.09);
   }
   .dock-zone.dock-hover {
     border-color: var(--accent) !important;
     background: rgba(56,189,248,0.14) !important;
     box-shadow: 0 0 0 2px rgba(56,189,248,0.35);
   }
-  .dock-placeholder { color: var(--muted); font-size: 12px; pointer-events: none; user-select: none; }
+  .dock-placeholder { color: var(--muted); font-size: 11.5px; pointer-events: none; user-select: none; }
   .dock-zone:not(.dock-empty) .dock-placeholder { display: none; }
   @media (max-width: 720px) { .sidebar.grid-tiles, .dock-bottom { grid-template-columns: 1fr; } }
   .panel-sec {
-    background: rgba(15,23,42,0.55); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+    background: #131a28; border: 1px solid var(--border); border-radius: 4px; padding: 8px 9px;
     transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
   }
   .panel-sec.dragging { opacity: 0.45; border-style: dashed; }
   .panel-sec.drag-over { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,0.35); }
-  .panel-sec h3 { margin: 0 0 8px; font-size: 12.5px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; gap: 6px; cursor: grab; }
+  .panel-sec h3 {
+    margin: 0 0 7px; padding-bottom: 5px; border-bottom: 1px solid rgba(38,50,72,0.85);
+    font-size: 11.5px; font-weight: 700; color: var(--accent); display: flex; justify-content: space-between; align-items: center; gap: 6px; cursor: grab;
+    text-transform: none;
+  }
   .drag-handle {
-    cursor: grab; color: var(--muted); padding: 0 4px 0 0; user-select: none; font-size: 13px; letter-spacing: -1px;
+    cursor: grab; color: var(--muted); padding: 0 4px 0 0; user-select: none; font-size: 12px; letter-spacing: -1px;
   }
   .drag-handle:active, .panel-sec h3:active { cursor: grabbing; }
   #navCanvas {
-    width: 100%; height: 150px; display: block; background: #050811;
-    border: 1px solid var(--border); border-radius: 6px; cursor: crosshair;
+    width: 100%; height: 145px; display: block; background: #05080f;
+    border: 1px solid var(--border); border-radius: 3px; cursor: crosshair;
   }
   .kv { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; border-bottom: 1px solid rgba(51,65,85,0.4); }
   .kv span:first-child { color: var(--muted); }
@@ -373,27 +412,37 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   </div>
 
   <!-- ==================== VIEW 2: MULTI-FORMAT CAD VIEWER ==================== -->
-  <div id="viewViewer" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
-    <!-- Top File Loader, Save As OASIS & Panel Layout Bar -->
-    <section class="card" style="padding:12px 16px;">
+  <div id="viewViewer" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+    <!-- Top Command Bar: File, Save As, Panel Layout & Workspace -->
+    <section class="card" style="padding:7px 10px;">
       <div class="row" style="justify-content:space-between;">
         <div class="row">
-          <button class="primary" onclick="document.getElementById('overlayFileInput').click()" title="GDS / OASIS / MEBES / Job Deck 파일 열기 (다중 오버랩 지원)">파일 오픈</button>
+          <button class="primary" onclick="document.getElementById('overlayFileInput').click()" title="GDS / OASIS / MEBES / Job Deck 파일 열기 (다중 오버랩 지원)">
+            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/></svg>
+            <span>파일 오픈</span>
+          </button>
           <input id="overlayFileInput" type="file" multiple class="hidden" />
-          <button class="success" onclick="openExportOasModal()" title="열린 레이어를 OASIS (.oas) 파일로 저장">다른 이름으로 저장</button>
+          <button class="success" onclick="openExportOasModal()" title="열린 레이어를 OASIS (.oas) 파일로 저장">
+            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            <span>다른 이름으로 저장</span>
+          </button>
           <button class="danger small" onclick="clearAllOverlayLayers()">전체 비우기</button>
           <div class="row" style="gap:4px;margin-left:4px;padding-left:8px;border-left:1px solid var(--border);">
             <span class="muted" style="font-size:11px;">패널 배치</span>
-            <select id="panelLayoutMode" style="padding:4px 7px;font-size:11.5px;" onchange="setPanelLayout(this.value)" title="패널 배열 방식 변경 (패널을 우측↔하단으로 자유 드래그 가능)">
+            <select id="panelLayoutMode" style="padding:3px 6px;font-size:11px;" onchange="setPanelLayout(this.value)" title="패널 배열 방식 변경 (패널을 우측↔하단으로 자유 드래그 가능)">
               <option value="right-1" selected>우측 1열</option>
               <option value="right-2">우측 바둑판 (2열)</option>
               <option value="bottom-grid">하단 바둑판 (2×2)</option>
               <option value="custom">사용자 드래그 배치</option>
             </select>
-            <button class="small" style="padding:4px 7px;font-size:11px;" onclick="resetPanelLayout()" title="패널 배치 및 순서 초기화">↺ 배치</button>
+            <button class="small" style="padding:3px 6px;font-size:11px;" onclick="resetPanelLayout()" title="패널 배치 및 순서 초기화">↺ 배치</button>
+            <button class="primary small" style="padding:3px 7px;font-size:11px;" onclick="openPrefsModal()" title="현재 패널 배치·언어·표시 옵션을 저장하거나 사용자 프로필을 불러옵니다">
+              <svg class="svg-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              <span>환경 저장</span>
+            </button>
           </div>
         </div>
-        <div class="row" style="flex:1;min-width:240px;max-width:440px;">
+        <div class="row" style="flex:1;min-width:220px;max-width:420px;">
           <input id="overlayLocalPath" type="text" placeholder="로컬 파일 경로 (.gds, .oas, .00, .jb)" style="flex:1;" />
           <button class="small" onclick="addOverlayByPath()">경로 추가</button>
         </div>
@@ -401,21 +450,49 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
     </section>
 
     <div id="viewerGrid" class="viewer-grid layout-right-1">
-      <!-- Left: Canvas + Measurement Toolbars -->
+      <!-- Left: Canvas + EDA Measurement Toolbars -->
       <div class="canvas-box" id="viewerDropArea">
-        <!-- Row 1: Measurement & Zoom Tool Selector -->
+        <!-- Row 1: Vector SVG Tool Selector -->
         <div class="viewer-toolbar">
-          <div class="row" style="gap:5px;">
-            <button id="tool_boxzoom" class="tool-btn active" onclick="setTool('boxzoom')" title="왼쪽 드래그 위→아래: 확대 / 아래→위: 축소 (단축키 Z)">🔍 줌 [Z]</button>
-            <button id="tool_pan" class="tool-btn" onclick="setTool('pan')" title="드래그 이동 / 우클릭 드래그로도 언제든 이동 (단축키 P)">🖐 이동 [P]</button>
-            <button id="tool_ruler" class="tool-btn" onclick="setTool('ruler')" title="두 점 자유 거리 측정 (단축키 R)">📏 줄자 [R]</button>
-            <button id="tool_ruler45" class="tool-btn" onclick="setTool('ruler45')" title="0°/45°/90°/135° 스냅 측정 (단축키 4)">📐 45° [4]</button>
-            <button id="tool_corner" class="tool-btn" onclick="setTool('corner')" title="도형 꼭짓점 자동 스냅 코너-투-코너 (단축키 C)">🎯 코너 [C]</button>
-            <button id="tool_c2e" class="tool-btn" onclick="setTool('c2e')" title="1) 코너(꼭짓점) → 2) 엣지(변) 수직거리 측정 (단축키 X)">🎯↔ 코너·엣지 [X]</button>
-            <button id="tool_edge" class="tool-btn" onclick="setTool('edge')" title="도형 변 자동 스냅 엣지-투-엣지 수직거리 (단축키 E)">↔ 엣지 [E]</button>
-            <button id="tool_angle" class="tool-btn" onclick="setTool('angle')" title="3점 클릭 각도 측정 (단축키 A)">∠ 각도 [A]</button>
+          <div class="row" style="gap:4px;">
+            <button id="tool_boxzoom" class="tool-btn active" onclick="setTool('boxzoom')" title="왼쪽 드래그 위→아래: 확대 / 아래→위: 축소 (단축키 Z)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              <span>줌 [Z]</span>
+            </button>
+            <button id="tool_pan" class="tool-btn" onclick="setTool('pan')" title="드래그 이동 / 우클릭 드래그로도 언제든 이동 (단축키 P)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+              <span>이동 [P]</span>
+            </button>
+            <button id="tool_inspect" class="tool-btn" onclick="setTool('inspect')" title="도형 클릭 속성 인스펙터 — Layer·크기·면적·좌표 확인 (단축키 Q)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><path d="M4 4l7.07 17 2.51-7.39L21 11.07z"/></svg>
+              <span>선택 [Q]</span>
+            </button>
+            <button id="tool_ruler" class="tool-btn" onclick="setTool('ruler')" title="두 점 자유 거리 측정 (단축키 R)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><path d="M3 17l14-14 4 4L7 21H3v-4z"/><line x1="12" y1="8" x2="14" y2="10"/><line x1="9" y1="11" x2="11" y2="13"/></svg>
+              <span>줄자 [R]</span>
+            </button>
+            <button id="tool_ruler45" class="tool-btn" onclick="setTool('ruler45')" title="0°/45°/90°/135° 스냅 측정 (단축키 4)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><polygon points="3 20 20 20 3 3 3 20"/></svg>
+              <span>45° [4]</span>
+            </button>
+            <button id="tool_corner" class="tool-btn" onclick="setTool('corner')" title="도형 꼭짓점 자동 스냅 코너-투-코너 (단축키 C)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><line x1="8" y1="16" x2="16" y2="8"/></svg>
+              <span>코너 [C]</span>
+            </button>
+            <button id="tool_c2e" class="tool-btn" onclick="setTool('c2e')" title="1) 코너(꼭짓점) → 2) 엣지(변) 수직거리 측정 (단축키 X)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.5"/><line x1="19" y1="4" x2="19" y2="20"/><line x1="8" y1="12" x2="19" y2="12" stroke-dasharray="2 2"/></svg>
+              <span>코너·엣지 [X]</span>
+            </button>
+            <button id="tool_edge" class="tool-btn" onclick="setTool('edge')" title="도형 변 자동 스냅 엣지-투-엣지 수직거리 (단축키 E)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><line x1="5" y1="4" x2="5" y2="20"/><line x1="19" y1="4" x2="19" y2="20"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>엣지 [E]</span>
+            </button>
+            <button id="tool_angle" class="tool-btn" onclick="setTool('angle')" title="3점 클릭 각도 측정 (단축키 A)">
+              <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="20 19 4 19 16 5"/><path d="M11 19a7 7 0 0 0-2-5"/></svg>
+              <span>각도 [A]</span>
+            </button>
           </div>
-          <div class="row" style="gap:5px;">
+          <div class="row" style="gap:4px;">
             <button class="small" onclick="zoomBy(1.3)" title="확대 (+)">+</button>
             <button class="small" onclick="zoomBy(1/1.3)" title="축소 (-)">-</button>
             <button class="small" onclick="fitView()" title="전체 맞춤 (F)">전체맞춤 [F]</button>
@@ -423,19 +500,24 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
           </div>
         </div>
         <!-- Row 2: Display Overlays -->
-        <div class="viewer-toolbar" style="background:#0d1424;padding:5px 10px;">
-          <div class="row" style="gap:12px;">
+        <div class="viewer-toolbar" style="background:#0b101a;padding:4px 8px;">
+          <div class="row" style="gap:10px;">
             <label><input id="optOutline" type="checkbox" checked onchange="renderCanvas()" /> 외곽선[O]</label>
             <label><input id="optFill" type="checkbox" checked onchange="renderCanvas()" /> 채우기[I]</label>
             <label><input id="optMebesTypeColor" type="checkbox" onchange="renderCanvas()" /> MEBES색</label>
             <label><input id="optStripes" type="checkbox" onchange="renderCanvas()" /> Stripe[S]</label>
             <label><input id="optDensityMap" type="checkbox" onchange="toggleDensityMap()" /> 덴시티맵[D]</label>
             <label><input id="optAxis" type="checkbox" checked onchange="renderCanvas()" /> 원점/플레이트</label>
+            <label><input id="optRulers" type="checkbox" checked onchange="renderCanvas()" /> 눈금자</label>
+            <label><input id="optCrosshair" type="checkbox" onchange="renderCanvas()" /> 십자선[G]</label>
           </div>
           <span id="toolHint" class="muted">좌드래그 위→아래: 확대 / 아래→위: 축소 · 우드래그: 이동 · 휠: 줌</span>
         </div>
 
-        <canvas id="viewerCanvas"></canvas>
+        <div class="canvas-stage">
+          <canvas id="viewerCanvas"></canvas>
+          <div id="inspectHud" class="inspect-hud hidden"></div>
+        </div>
 
         <div class="viewer-statusbar">
           <span id="statusLayers">레이어: 0개</span>
@@ -444,6 +526,9 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
           <span id="statusZoom">Scale: 1.00 px/µm</span>
         </div>
       </div>
+
+      <!-- Draggable Vertical Splitter -->
+      <div id="viewerSplitter" class="eda-splitter" title="드래그하여 우측 패널 폭 조절"></div>
 
       <!-- Right Dock (Draggable Panels) -->
       <aside id="viewerPanels" class="sidebar dock-zone" data-dock="right">
@@ -507,7 +592,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
           <h3>
             <span><span class="drag-handle" title="드래그하여 패널 순서 변경">⋮⋮</span>Layer Info (<span id="layerCountBadge">0</span>)</span>
           </h3>
-          <div id="overlayLayerList" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;">
+          <div id="overlayLayerList" style="display:flex;flex-direction:column;gap:6px;min-height:180px;height:480px;max-height:70vh;overflow-y:auto;resize:vertical;padding-right:2px;">
             <div class="muted">GDS, OASIS, MEBES, Job Deck 파일을 여러 개 추가해 겹쳐 볼 수 있습니다.</div>
           </div>
         </div>
@@ -518,7 +603,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <span><span class="drag-handle" title="드래그하여 패널 순서 변경">⋮⋮</span>📏 측정 결과 (<span id="measCountBadge">0</span>)</span>
             <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="clearMeasurements()">초기화 [K]</button>
           </h3>
-          <div id="measurementsList" style="display:flex;flex-direction:column;gap:5px;max-height:200px;overflow-y:auto;">
+          <div id="measurementsList" style="display:flex;flex-direction:column;gap:5px;min-height:80px;max-height:45vh;overflow-y:auto;resize:vertical;padding-right:2px;">
             <div class="muted">상단 측정 도구를 선택해 캔버스를 클릭하면 결과가 여기에 표시됩니다.</div>
           </div>
         </div>
@@ -1021,6 +1106,49 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
       <div class="row" style="justify-content:flex-end;margin-top:6px;">
         <button onclick="closeOasModal()">취소</button>
         <button class="success" onclick="executeExportOas()">OASIS (.oas) 저장</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Workspace Preferences & Profiles Modal -->
+<div id="prefsModal" class="modal-bg hidden" onclick="if(event.target===this) closePrefsModal()">
+  <div class="modal" style="max-width:560px;">
+    <div class="card-title">
+      <span>💾 배치 환경 저장 / 사용자 프로필</span>
+      <button class="small" onclick="closePrefsModal()">닫기</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;font-size:12.5px;">
+      <div class="muted" style="line-height:1.5;">
+        현재 <b>패널 배치(우측/하단 순서)</b>, <b>언어(한국어/EN)</b>, <b>표시 옵션</b>(외곽선·채우기·Stripe·덴시티), <b>덴시티 단위(등분/µm)</b>를 사용자 PC에 영구 저장해 다음 실행 시 자동으로 불러옵니다.
+      </div>
+
+      <div style="background:#0d1322;border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+        <div class="row" style="justify-content:space-between;">
+          <b style="color:var(--accent);">기본 실행 환경 (자동 로드)</b>
+          <button class="success small" onclick="saveCurrentAsDefaultPrefs()">💾 현재 환경을 기본값으로 저장</button>
+        </div>
+        <div id="prefsFilePathLabel" class="muted" style="font-family:monospace;font-size:11px;word-break:break-all;"></div>
+      </div>
+
+      <div style="background:#0d1322;border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+        <b style="color:var(--accent);">사용자별 프로필 저장 / 전환</b>
+        <div class="row" style="gap:6px;">
+          <input id="profileNameInput" type="text" placeholder="프로필 이름 (예: 하단바둑판, QA_덴시티, 내스타일)" style="flex:1;" onkeydown="if(event.key==='Enter') saveNamedProfile();" />
+          <button class="primary small" onclick="saveNamedProfile()">+ 프로필 저장</button>
+        </div>
+        <div id="savedProfilesList" style="display:flex;flex-direction:column;gap:5px;max-height:160px;overflow-y:auto;">
+          <div class="muted">저장된 프로필이 없습니다.</div>
+        </div>
+      </div>
+
+      <div class="row" style="justify-content:space-between;padding-top:4px;border-top:1px solid var(--border);">
+        <div class="row" style="gap:6px;">
+          <button class="small" onclick="exportPrefsJsonFile()">⬇ .json 파일 내보내기</button>
+          <button class="small" onclick="document.getElementById('prefsImportFile').click()">⬆ .json 파일 불러오기</button>
+          <input id="prefsImportFile" type="file" accept=".json" class="hidden" onchange="importPrefsJsonFile(this)" />
+        </div>
+        <button class="small" onclick="closePrefsModal()">닫기</button>
       </div>
     </div>
   </div>
@@ -2196,9 +2324,142 @@ function renderCanvas() {
     ctx.restore();
   }
 
+  // Highlight inspected/selected shape
+  if (selectedShape && selectedShape.shape) {
+    const s = selectedShape.shape;
+    if (s.length >= 7) {
+      ctx.save();
+      ctx.beginPath();
+      const [sx0, sy0] = worldToScreen(s[1], s[2]);
+      ctx.moveTo(sx0, sy0);
+      for (let i = 3; i + 1 < s.length; i += 2) {
+        const [sx, sy] = worldToScreen(s[i], s[i + 1]);
+        ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+      ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+      ctx.fill();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Full-canvas Crosshair [G]
+  if (document.getElementById("optCrosshair")?.checked && cam.lastCanvasX !== undefined) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, cam.lastCanvasY); ctx.lineTo(w, cam.lastCanvasY);
+    ctx.moveTo(cam.lastCanvasX, 0); ctx.lineTo(cam.lastCanvasX, h);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Dynamic Engineering Scale Bar (Bottom-Right)
+  if (overlayLayers.length > 0 && cam.scale > 0) {
+    const targetPx = 110;
+    const rawUm = targetPx / cam.scale;
+    const mag = Math.pow(10, Math.floor(Math.log10(Math.max(1e-9, rawUm))));
+    let niceUm = mag;
+    if (rawUm / mag >= 5) niceUm = 5 * mag;
+    else if (rawUm / mag >= 2) niceUm = 2 * mag;
+    const barPx = niceUm * cam.scale;
+    const lbl = (niceUm >= 1000) ? `${(niceUm / 1000).toFixed(niceUm % 1000 === 0 ? 0 : 2)} mm`
+              : (niceUm < 1 ? `${(niceUm * 1000).toFixed(0)} nm` : `${niceUm} µm`);
+    const bx1 = w - 16, bx0 = bx1 - barPx, by = h - 14;
+    ctx.save();
+    ctx.fillStyle = "rgba(8, 12, 19, 0.80)";
+    ctx.fillRect(bx0 - 8, by - 22, barPx + 16, 28);
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(bx0, by - 5); ctx.lineTo(bx0, by); ctx.lineTo(bx1, by); ctx.lineTo(bx1, by - 5);
+    ctx.stroke();
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "11px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(lbl, (bx0 + bx1) * 0.5, by - 8);
+    ctx.textAlign = "left";
+    ctx.restore();
+  }
+
+  // Precision Top & Left Coordinate Rulers
+  if (document.getElementById("optRulers")?.checked) {
+    const rSize = 20;
+    const rawStep = 85 / Math.max(1e-9, cam.scale);
+    const mag = Math.pow(10, Math.floor(Math.log10(Math.max(1e-9, rawStep))));
+    let step = mag;
+    if (rawStep / mag >= 5) step = 5 * mag;
+    else if (rawStep / mag >= 2) step = 2 * mag;
+    const prec = step < 0.01 ? 3 : (step < 0.1 ? 2 : (step < 1 ? 1 : 0));
+
+    ctx.save();
+    // Top X ruler bar
+    ctx.fillStyle = "#0a0f18";
+    ctx.fillRect(0, 0, w, rSize);
+    ctx.fillRect(0, 0, rSize, h);
+    ctx.strokeStyle = "#263248";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(rSize, rSize); ctx.lineTo(w, rSize);
+    ctx.moveTo(rSize, rSize); ctx.lineTo(rSize, h);
+    ctx.stroke();
+
+    ctx.fillStyle = "#8b9bb4";
+    ctx.strokeStyle = "#475569";
+    ctx.font = "10px ui-monospace, monospace";
+
+    const [wxMin, wyMax] = screenToWorld(rSize, rSize);
+    const [wxMax, wyMin] = screenToWorld(w, h);
+
+    // X ticks
+    const xStart = Math.floor(wxMin / step) * step;
+    for (let x = xStart; x <= wxMax + step; x += step) {
+      const [sx] = worldToScreen(x, 0);
+      if (sx < rSize + 2 || sx > w - 2) continue;
+      ctx.beginPath(); ctx.moveTo(sx, rSize - 5); ctx.lineTo(sx, rSize); ctx.stroke();
+      ctx.fillText(x.toFixed(prec), sx + 3, 12);
+    }
+    // Y ticks
+    const yStart = Math.floor(wyMin / step) * step;
+    for (let y = yStart; y <= wyMax + step; y += step) {
+      const [, sy] = worldToScreen(0, y);
+      if (sy < rSize + 10 || sy > h - 4) continue;
+      ctx.beginPath(); ctx.moveTo(rSize - 5, sy); ctx.lineTo(rSize, sy); ctx.stroke();
+      ctx.save();
+      ctx.translate(11, sy - 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(y.toFixed(prec), 0, 0);
+      ctx.restore();
+    }
+
+    // Live cursor tracker on rulers
+    if (cam.lastCanvasX !== undefined) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.5;
+      if (cam.lastCanvasX > rSize) {
+        ctx.beginPath(); ctx.moveTo(cam.lastCanvasX, 0); ctx.lineTo(cam.lastCanvasX, rSize); ctx.stroke();
+      }
+      if (cam.lastCanvasY > rSize) {
+        ctx.beginPath(); ctx.moveTo(0, cam.lastCanvasY); ctx.lineTo(rSize, cam.lastCanvasY); ctx.stroke();
+      }
+    }
+    // Corner unit label
+    ctx.fillStyle = "#0a0f18";
+    ctx.fillRect(0, 0, rSize, rSize);
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "9px monospace";
+    ctx.fillText("µm", 3, 13);
+    ctx.restore();
+  }
+
   if (!overlayLayers.length) {
     ctx.fillStyle = "#64748b";
-    ctx.font = "14px sans-serif";
+    ctx.font = "13.5px sans-serif";
     ctx.textAlign = "center";
     const emptyHint = (typeof currentLang !== "undefined" && currentLang === "en")
       ? "Drag & drop GDS / OASIS / MEBES / Job Deck files or click 'Open File'"
@@ -2209,6 +2470,77 @@ function renderCanvas() {
 
   document.getElementById("statusZoom").textContent = `Scale: ${cam.scale.toFixed(2)} px/µm`;
   if (typeof renderNavMinimap === "function") renderNavMinimap();
+}
+
+// ==================== SHAPE INSPECTOR (CLICK PROPERTIES) ====================
+let selectedShape = null;
+
+function pointInPolyFlat(wx, wy, s) {
+  const n = (s.length - 1) >> 1;
+  if (n < 3) return false;
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = s[1 + i * 2], yi = s[2 + i * 2];
+    const xj = s[1 + j * 2], yj = s[2 + j * 2];
+    const intersect = ((yi > wy) !== (yj > wy)) && (wx < (xj - xi) * (wy - yi) / ((yj - yi) || 1e-12) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pickShapeAt(wx, wy) {
+  for (let li = overlayLayers.length - 1; li >= 0; --li) {
+    const L = overlayLayers[li];
+    if (!L.visible) continue;
+    for (let si = L.shapes.length - 1; si >= 0; --si) {
+      const s = L.shapes[si];
+      if (!pointInPolyFlat(wx, wy, s)) continue;
+      const n = (s.length - 1) >> 1;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, area2 = 0;
+      for (let i = 0; i < n; ++i) {
+        const px = s[1 + i * 2], py = s[2 + i * 2];
+        const j = (i + 1) % n;
+        area2 += (px * s[2 + j * 2] - s[1 + j * 2] * py);
+        if (px < x0) x0 = px; if (px > x1) x1 = px;
+        if (py < y0) y0 = py; if (py > y1) y1 = py;
+      }
+      const typeCode = s[0];
+      const typeName = typeCode === 0 ? "Rectangle" : (typeCode === 1 ? "Parallelogram" : (typeCode === 2 ? "Trapezoid" : "Polygon"));
+      return {
+        layer: L, shape: s, typeName, vertices: n,
+        minX: x0, minY: y0, maxX: x1, maxY: y1,
+        width: x1 - x0, height: y1 - y0,
+        area: Math.abs(area2) * 0.5
+      };
+    }
+  }
+  return null;
+}
+
+function clearSelectedShape() {
+  selectedShape = null;
+  const hud = document.getElementById("inspectHud");
+  if (hud) hud.classList.add("hidden");
+  renderCanvas();
+}
+
+function renderInspectHud() {
+  const hud = document.getElementById("inspectHud");
+  if (!hud) return;
+  if (!selectedShape) { hud.classList.add("hidden"); return; }
+  const d = selectedShape;
+  const L = d.layer;
+  const title = (typeof currentLang !== "undefined" && currentLang === "en") ? "Shape Inspector" : "도형 속성 인스펙터";
+  hud.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;border-bottom:1px solid #263248;padding-bottom:3px;">
+      <b style="color:#38bdf8;">${title} — L${L.layer}:${L.datatype} (${d.typeName})</b>
+      <button class="small" style="padding:1px 5px;font-size:10px;" onclick="clearSelectedShape()">×</button>
+    </div>
+    <div>DB: <span style="color:#cbd5e1;">${esc(L.source_file || L.name)}</span> (${esc(L.format || "")})</div>
+    <div>Size: <b>${d.width.toFixed(4)} × ${d.height.toFixed(4)} µm</b> · Vertices: <b>${d.vertices}</b></div>
+    <div>Area: <b>${d.area.toFixed(4)} µm²</b> · Center: <b>(${((d.minX+d.maxX)*0.5).toFixed(3)}, ${((d.minY+d.maxY)*0.5).toFixed(3)})</b></div>
+    <div>BBox: (${d.minX.toFixed(3)}, ${d.minY.toFixed(3)}) ~ (${d.maxX.toFixed(3)}, ${d.maxY.toFixed(3)}) µm</div>`;
+  hud.classList.remove("hidden");
 }
 
 // ==================== CANVAS MOUSE & KEYBOARD EVENTS ====================
@@ -2234,6 +2566,14 @@ canvas.addEventListener("mousedown", e => {
     return;
   }
   if (e.button !== 0) return;
+
+  // Shape Inspector [Q] or Alt+Click in any tool
+  if (activeTool === "inspect" || e.altKey) {
+    selectedShape = pickShapeAt(wx, wy);
+    renderInspectHud();
+    renderCanvas();
+    return;
+  }
 
   if (activeTool === "boxzoom") {
     boxZoomStart = { sx, sy, wx, wy };
@@ -2336,6 +2676,7 @@ canvas.addEventListener("mousemove", e => {
   const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
   const [wx, wy] = screenToWorld(sx, sy);
   cam.mouseWx = wx; cam.mouseWy = wy;
+  cam.lastCanvasX = sx; cam.lastCanvasY = sy;
 
   if (cam.dragging) {
     cam.x -= (e.clientX - cam.lastMx) / cam.scale;
@@ -2357,13 +2698,19 @@ canvas.addEventListener("mousemove", e => {
   } else if (activeTool === "edge" || (activeTool === "c2e" && pendingPts.length === 1)) {
     snapPreview = findNearestEdge(wx, wy, 16);
     renderCanvas();
-  } else if (pendingPts.length > 0) {
+  } else if (pendingPts.length > 0 || document.getElementById("optCrosshair")?.checked || document.getElementById("optRulers")?.checked) {
     snapPreview = null;
     renderCanvas();
   }
 
   document.getElementById("statusCursor").textContent =
     `X: ${wx.toFixed(4)} µm (${Math.round(wx * 1000)} nm), Y: ${wy.toFixed(4)} µm (${Math.round(wy * 1000)} nm)`;
+});
+
+canvas.addEventListener("mouseleave", () => {
+  cam.lastCanvasX = undefined;
+  cam.lastCanvasY = undefined;
+  if (document.getElementById("optCrosshair")?.checked || document.getElementById("optRulers")?.checked) renderCanvas();
 });
 
 // CAD Keyboard Shortcuts (active when viewer is visible and not typing in an input)
@@ -2375,11 +2722,13 @@ window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   if (e.key === "Escape") {
     pendingPts = []; boxZoomStart = null; boxZoomCur = null; snapPreview = null;
+    clearSelectedShape();
     setTool("boxzoom");
     return;
   }
   if (k === "z") { setTool("boxzoom"); e.preventDefault(); }
   else if (k === "p" || k === "m") { setTool("pan"); e.preventDefault(); }
+  else if (k === "q") { setTool("inspect"); e.preventDefault(); }
   else if (k === "r") { setTool("ruler"); e.preventDefault(); }
   else if (k === "4") { setTool("ruler45"); e.preventDefault(); }
   else if (k === "c") { setTool("corner"); e.preventDefault(); }
@@ -2398,6 +2747,8 @@ window.addEventListener("keydown", e => {
     const el = document.getElementById("optOutline"); el.checked = !el.checked; renderCanvas(); e.preventDefault();
   } else if (k === "i") {
     const el = document.getElementById("optFill"); el.checked = !el.checked; renderCanvas(); e.preventDefault();
+  } else if (k === "g") {
+    const el = document.getElementById("optCrosshair"); if (el) { el.checked = !el.checked; renderCanvas(); } e.preventDefault();
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
     const step = (canvas.clientWidth * 0.12) / cam.scale;
     if (e.key === "ArrowLeft") cam.x -= step;
@@ -2853,6 +3204,27 @@ const KO_TO_EN = {
   "⬇ 우측 패널을 여기로 드래그하면 하단 바둑판으로 배치됩니다": "⬇ Drag panels here to dock in bottom tile grid",
   "➡ 여기에 놓으면 우측 패널에 배치됩니다": "➡ Drop here to dock on the right",
   "↺ 배치": "↺ Layout",
+  "환경 저장": "Workspace",
+  "💾 환경 저장": "💾 Workspace",
+  "💾 배치 환경 저장 / 사용자 프로필": "💾 Save Workspace / User Profiles",
+  "기본 실행 환경 (자동 로드)": "Default Workspace (Auto-Load on Startup)",
+  "💾 현재 환경을 기본값으로 저장": "💾 Save Current as Default",
+  "사용자별 프로필 저장 / 전환": "Named User Profiles",
+  "프로필 이름 (예: 하단바둑판, QA_덴시티, 내스타일)": "Profile name (e.g. BottomGrid, QA_Density, MyStyle)",
+  "+ 프로필 저장": "+ Save Profile",
+  "저장된 프로필이 없습니다.": "No saved profiles yet.",
+  "⬇ .json 파일 내보내기": "⬇ Export .json",
+  "⬆ .json 파일 불러오기": "⬆ Import .json",
+  "줌 [Z]": "Zoom [Z]",
+  "이동 [P]": "Pan [P]",
+  "선택 [Q]": "Inspect [Q]",
+  "줄자 [R]": "Ruler [R]",
+  "코너 [C]": "Corner [C]",
+  "코너·엣지 [X]": "C2E [X]",
+  "엣지 [E]": "Edge [E]",
+  "각도 [A]": "Angle [A]",
+  "눈금자": "Rulers",
+  "십자선[G]": "Crosshair[G]",
   "🧭 네비게이션": "🧭 Navigation",
   "원점": "Origin",
   "전체": "Fit",
@@ -3118,10 +3490,281 @@ function applyAppMode() {
   }
 }
 
+// ==================== WORKSPACE PREFERENCES & USER PROFILES ====================
+let workspaceStore = { defaultWorkspace: null, profiles: {} };
+let prefsFilePath = "";
+
+function captureCurrentWorkspace() {
+  const rightDock = document.getElementById("viewerPanels");
+  const bottomDock = document.getElementById("dockBottom");
+  const sel = document.getElementById("panelLayoutMode");
+  const right = rightDock ? Array.from(rightDock.querySelectorAll(".draggable-panel")).map(el => el.getAttribute("data-panel-id")) : [];
+  const bottom = bottomDock ? Array.from(bottomDock.querySelectorAll(".draggable-panel")).map(el => el.getAttribute("data-panel-id")) : [];
+  return {
+    version: 1,
+    layout: sel ? sel.value : "right-1",
+    right,
+    bottom,
+    lang: currentLang,
+    tool: (typeof activeTool !== "undefined") ? activeTool : "boxzoom",
+    optOutline: !!document.getElementById("optOutline")?.checked,
+    optFill: !!document.getElementById("optFill")?.checked,
+    optMebesTypeColor: !!document.getElementById("optMebesTypeColor")?.checked,
+    optStripes: !!document.getElementById("optStripes")?.checked,
+    optDensityMap: !!document.getElementById("optDensityMap")?.checked,
+    optAxis: !!document.getElementById("optAxis")?.checked,
+    optRulers: !!document.getElementById("optRulers")?.checked,
+    optCrosshair: !!document.getElementById("optCrosshair")?.checked,
+    densityGridN: document.getElementById("densityGridN")?.value || "16",
+    densityWinW: document.getElementById("densityWinW")?.value || "100",
+    densityWinH: document.getElementById("densityWinH")?.value || "100",
+    layerListHeight: document.getElementById("overlayLayerList")?.style.height || "480px",
+    rightDockWidth: getComputedStyle(document.documentElement).getPropertyValue("--right-dock-w").trim() || "365px"
+  };
+}
+
+function applyWorkspace(ws) {
+  if (!ws || typeof ws !== "object") return;
+  const grid = document.getElementById("viewerGrid");
+  const rightDock = document.getElementById("viewerPanels");
+  const bottomDock = document.getElementById("dockBottom");
+  if (grid && rightDock && bottomDock && (Array.isArray(ws.right) || Array.isArray(ws.bottom))) {
+    const map = getAllDraggablePanelsMap();
+    const placed = new Set();
+    (ws.right || []).forEach(pid => { if (map[pid]) { rightDock.appendChild(map[pid]); placed.add(pid); } });
+    (ws.bottom || []).forEach(pid => { if (map[pid]) { bottomDock.appendChild(map[pid]); placed.add(pid); } });
+    DEFAULT_PANEL_ORDER.forEach(pid => { if (!placed.has(pid) && map[pid]) rightDock.appendChild(map[pid]); });
+    grid.classList.remove("layout-right-1", "layout-right-2", "layout-bottom-grid");
+    if (ws.layout === "right-2") {
+      grid.classList.add("layout-right-2");
+      rightDock.classList.add("grid-tiles");
+    } else if (ws.layout === "bottom-grid") {
+      grid.classList.add("layout-bottom-grid");
+      rightDock.classList.remove("grid-tiles");
+    } else {
+      grid.classList.add("layout-right-1");
+      rightDock.classList.remove("grid-tiles");
+    }
+    syncDockStates(true);
+  }
+  const setChk = (id, v) => { const el = document.getElementById(id); if (el && typeof v === "boolean") el.checked = v; };
+  setChk("optOutline", ws.optOutline);
+  setChk("optFill", ws.optFill);
+  setChk("optMebesTypeColor", ws.optMebesTypeColor);
+  setChk("optStripes", ws.optStripes);
+  setChk("optDensityMap", ws.optDensityMap);
+  setChk("optAxis", ws.optAxis);
+  setChk("optRulers", ws.optRulers);
+  setChk("optCrosshair", ws.optCrosshair);
+
+  if (ws.densityGridN && document.getElementById("densityGridN")) {
+    document.getElementById("densityGridN").value = ws.densityGridN;
+    document.getElementById("densityUmRow").style.display = (ws.densityGridN === "um") ? "block" : "none";
+  }
+  if (ws.densityWinW && document.getElementById("densityWinW")) document.getElementById("densityWinW").value = ws.densityWinW;
+  if (ws.densityWinH && document.getElementById("densityWinH")) document.getElementById("densityWinH").value = ws.densityWinH;
+  if (ws.layerListHeight && document.getElementById("overlayLayerList")) {
+    document.getElementById("overlayLayerList").style.height = ws.layerListHeight;
+  }
+  if (ws.rightDockWidth) {
+    document.documentElement.style.setProperty("--right-dock-w", ws.rightDockWidth);
+  }
+  if (ws.tool && typeof setTool === "function") setTool(ws.tool);
+  if (ws.lang) setLang(ws.lang, true);
+  if (typeof recalcDensity === "function") recalcDensity();
+  setTimeout(() => renderCanvas(), 30);
+}
+
+async function persistWorkspaceStore() {
+  const resp = await fetch("/api/prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(workspaceStore, null, 2)
+  });
+  if (!resp.ok) throw new Error("Failed to save preferences");
+  const data = await resp.json();
+  if (data.path) prefsFilePath = data.path;
+  return data;
+}
+
+async function loadUserPrefsFromServer() {
+  try {
+    const resp = await fetch("/api/prefs");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.path) prefsFilePath = data.path;
+    if (data.prefs && typeof data.prefs === "object") {
+      workspaceStore = {
+        defaultWorkspace: data.prefs.defaultWorkspace || null,
+        profiles: (data.prefs.profiles && typeof data.prefs.profiles === "object") ? data.prefs.profiles : {}
+      };
+      if (workspaceStore.defaultWorkspace) {
+        applyWorkspace(workspaceStore.defaultWorkspace);
+      }
+    }
+  } catch (_) {}
+}
+
+function renderSavedProfilesList() {
+  const box = document.getElementById("savedProfilesList");
+  const pathEl = document.getElementById("prefsFilePathLabel");
+  if (pathEl) {
+    const lbl = (currentLang === "en") ? "Saved file: " : "저장 경로: ";
+    pathEl.textContent = prefsFilePath ? (lbl + prefsFilePath) : "";
+  }
+  if (!box) return;
+  const names = Object.keys(workspaceStore.profiles || {});
+  if (!names.length) {
+    box.innerHTML = `<div class="muted">${currentLang === "en" ? "No saved profiles yet." : "저장된 프로필이 없습니다."}</div>`;
+    return;
+  }
+  const loadTxt = (currentLang === "en") ? "Load" : "불러오기";
+  const delTxt = (currentLang === "en") ? "Del" : "삭제";
+  box.innerHTML = names.map(name => {
+    const enc = encodeURIComponent(name);
+    const p = workspaceStore.profiles[name] || {};
+    const info = `${p.layout || "right-1"} · R:${(p.right||[]).length} / B:${(p.bottom||[]).length}`;
+    return `<div class="row" style="justify-content:space-between;padding:5px 8px;background:rgba(15,23,42,0.7);border:1px solid var(--border);border-radius:6px;">
+      <div>
+        <b style="color:#e2e8f0;">${esc(name)}</b>
+        <span class="muted" style="margin-left:6px;font-size:11px;font-family:monospace;">(${esc(info)})</span>
+      </div>
+      <div class="row" style="gap:4px;">
+        <button class="primary small" style="padding:2px 7px;font-size:11px;" onclick="loadNamedProfile(decodeURIComponent('${enc}'))">${loadTxt}</button>
+        <button class="danger small" style="padding:2px 7px;font-size:11px;" onclick="deleteNamedProfile(decodeURIComponent('${enc}'))">${delTxt}</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function openPrefsModal() {
+  renderSavedProfilesList();
+  document.getElementById("prefsModal").classList.remove("hidden");
+  if (currentLang === "en") translateNodeTree(document.getElementById("prefsModal"), "en");
+}
+
+function closePrefsModal() {
+  document.getElementById("prefsModal").classList.add("hidden");
+}
+
+async function saveCurrentAsDefaultPrefs() {
+  try {
+    workspaceStore.defaultWorkspace = captureCurrentWorkspace();
+    const res = await persistWorkspaceStore();
+    renderSavedProfilesList();
+    alert(currentLang === "en"
+      ? `Saved as default workspace!\n${res.path || ""}`
+      : `현재 배치 환경이 기본값으로 저장되었습니다!\n(다음 실행 시 자동 적용)\n${res.path || ""}`);
+  } catch (e) {
+    alert((currentLang === "en" ? "Save failed: " : "저장 실패: ") + e.message);
+  }
+}
+
+async function saveNamedProfile() {
+  const inp = document.getElementById("profileNameInput");
+  const name = (inp ? inp.value : "").trim();
+  if (!name) {
+    alert(currentLang === "en" ? "Please enter a profile name." : "프로필 이름을 입력해 주세요.");
+    return;
+  }
+  try {
+    if (!workspaceStore.profiles) workspaceStore.profiles = {};
+    workspaceStore.profiles[name] = captureCurrentWorkspace();
+    await persistWorkspaceStore();
+    if (inp) inp.value = "";
+    renderSavedProfilesList();
+  } catch (e) {
+    alert((currentLang === "en" ? "Save failed: " : "프로필 저장 실패: ") + e.message);
+  }
+}
+
+async function loadNamedProfile(name) {
+  const ws = workspaceStore.profiles && workspaceStore.profiles[name];
+  if (!ws) return;
+  applyWorkspace(ws);
+  workspaceStore.defaultWorkspace = ws;
+  try { await persistWorkspaceStore(); } catch (_) {}
+  closePrefsModal();
+}
+
+async function deleteNamedProfile(name) {
+  if (!workspaceStore.profiles || !workspaceStore.profiles[name]) return;
+  delete workspaceStore.profiles[name];
+  try { await persistWorkspaceStore(); } catch (_) {}
+  renderSavedProfilesList();
+}
+
+function exportPrefsJsonFile() {
+  const payload = {
+    defaultWorkspace: captureCurrentWorkspace(),
+    profiles: workspaceStore.profiles || {}
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "mask_studio_workspace.json";
+  a.click();
+}
+
+async function importPrefsJsonFile(input) {
+  if (!input.files || !input.files.length) return;
+  try {
+    const txt = await input.files[0].text();
+    const parsed = JSON.parse(txt);
+    const ws = parsed.defaultWorkspace || (parsed.layout ? parsed : null);
+    if (parsed.profiles && typeof parsed.profiles === "object") {
+      workspaceStore.profiles = Object.assign({}, workspaceStore.profiles || {}, parsed.profiles);
+    }
+    if (ws) {
+      workspaceStore.defaultWorkspace = ws;
+      applyWorkspace(ws);
+    }
+    await persistWorkspaceStore();
+    renderSavedProfilesList();
+    alert(currentLang === "en" ? "Workspace file loaded and saved!" : "배치 환경(.json)을 불러와 적용 및 저장했습니다!");
+  } catch (e) {
+    alert((currentLang === "en" ? "Invalid JSON file: " : "JSON 불러오기 오류: ") + e.message);
+  } finally {
+    input.value = "";
+  }
+}
+
+function initSplitter() {
+  const splitter = document.getElementById("viewerSplitter");
+  const grid = document.getElementById("viewerGrid");
+  if (!splitter || !grid) return;
+  let resizing = false;
+  splitter.addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
+    resizing = true;
+    splitter.classList.add("active");
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    e.preventDefault();
+  });
+  window.addEventListener("mousemove", e => {
+    if (!resizing) return;
+    const rect = grid.getBoundingClientRect();
+    const newW = Math.max(260, Math.min(820, Math.round(rect.right - e.clientX)));
+    document.documentElement.style.setProperty("--right-dock-w", newW + "px");
+    renderCanvas();
+  });
+  window.addEventListener("mouseup", () => {
+    if (!resizing) return;
+    resizing = false;
+    splitter.classList.remove("active");
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    renderCanvas();
+  });
+}
+
 (async function init() {
   renderJobs();
   initPanelDragDrop();
+  initSplitter();
   applyAppMode();
+  await loadUserPrefsFromServer();
   setLang(currentLang, true);
   try {
     const resp = await fetch("/api/initial-state");

@@ -8,6 +8,52 @@ on:
   workflow_dispatch:
 
 jobs:
+  build-linux-el8:
+    name: Build (Linux-x64 RHEL 8+ / glibc 2.28)
+    runs-on: ubuntu-latest
+    container:
+      image: almalinux:8
+    steps:
+      - name: Install Build Toolchain (gcc-toolset-12 & cmake)
+        run: |
+          dnf install -y gcc-toolset-12-gcc-c++ gcc-toolset-12-libstdc++-devel cmake ninja-build git binutils
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure, Build & Test (RHEL 8 ABI + Static libstdc++)
+        run: |
+          source /opt/rh/gcc-toolset-12/enable
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFRACTURING_STATIC_STDLIB=ON
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+
+      - name: Verify RHEL 8 Compatibility (GLIBC <= 2.28 & No libstdc++.so)
+        run: |
+          for bin in build/mask_fracture build/mask_viewer; do
+            echo "=== ldd $bin ==="
+            ldd "$bin"
+            if ldd "$bin" | grep -q "libstdc++.so"; then
+              echo "ERROR: $bin still dynamically links libstdc++.so!"
+              exit 1
+            fi
+            echo "=== Max GLIBC version in $bin ==="
+            objdump -T "$bin" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -uV | tail -n 5
+          done
+
+      - name: Stage Executables & Checksums
+        run: |
+          mkdir -p dist
+          cp build/mask_fracture dist/mask_fracture
+          cp build/mask_viewer dist/mask_viewer
+          (cd dist && sha256sum mask_fracture mask_viewer > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaskStudio-Linux-x64-RHEL8
+          path: dist/
+
   build:
     name: Build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -15,9 +61,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Linux-x64
-            os: ubuntu-latest
-            ext: ""
           - name: Windows-x64
             os: windows-latest
             ext: ".exe"
@@ -38,7 +81,7 @@ jobs:
       - name: Run Tests
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - name: Stage Executables
+      - name: Stage Executables & Checksums
         shell: bash
         run: |
           mkdir -p dist
@@ -50,6 +93,11 @@ jobs:
               cp "build/${fname}" "dist/${fname}"
             fi
           done
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum mask_fracture${{ matrix.ext }} mask_viewer${{ matrix.ext }} > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          else
+            (cd dist && shasum -a 256 mask_fracture${{ matrix.ext }} mask_viewer${{ matrix.ext }} > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          fi
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4

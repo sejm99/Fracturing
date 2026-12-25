@@ -289,8 +289,10 @@ int main(int argc, char** argv) {
                 }
             } else if (arg == "--port") {
                 gui_opts.port = static_cast<uint16_t>(std::stoul(need_value(arg)));
+                launch_gui = true;
             } else if (arg == "--no-browser") {
                 gui_opts.open_browser = false;
+                launch_gui = true;
             } else if (arg == "-b" || arg == "--batch") {
                 batch_path = need_value(arg);
             } else if (arg == "--out-dir") {

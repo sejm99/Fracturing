@@ -497,6 +497,49 @@ std::string detect_format_by_name(const std::string& filename) {
     if (ext == ".gds" || ext == ".gds2" || ext == ".gdsii") return "gds";
     if (ext == ".oas" || ext == ".oasis") return "oasis";
     if (ext == ".jb" || ext == ".job" || ext == ".jdb") return "job";
+    return "";
+}
+
+std::string detect_format_by_content(const std::string& path, const std::string& display_name) {
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) return detect_format_by_name(display_name);
+
+    char head[256]{};
+    ifs.read(head, sizeof(head));
+    std::streamsize n = ifs.gcount();
+    if (n == 0) {
+        throw std::runtime_error("File is empty (0 bytes): " + display_name);
+    }
+
+    // 1. OASIS magic: "%SEMI-OASIS\r\n"
+    if (n >= 13 && std::memcmp(head, "%SEMI-OASIS\r\n", 13) == 0) return "oasis";
+
+    // 2. GDSII HEADER record: length=6 (0x00,0x06), rec_type=0x00, data_type=0x02
+    if (n >= 4 && static_cast<uint8_t>(head[0]) == 0x00 &&
+        static_cast<uint8_t>(head[1]) == 0x06 &&
+        static_cast<uint8_t>(head[2]) == 0x00 &&
+        static_cast<uint8_t>(head[3]) == 0x02) {
+        return "gds";
+    }
+
+    // 3. Our MEBES header magic at offset 0x88 ("MEBES   ")
+    if (n >= 0x90 && std::memcmp(head + 0x88, "MEBES   ", 8) == 0) return "mebes";
+
+    // 4. Extension hint if explicit
+    std::string by_ext = detect_format_by_name(display_name);
+    if (!by_ext.empty()) return by_ext;
+
+    // 5. Check if file is plain ASCII text (e.g. Job Deck with custom extension like .ASML_02_x)
+    bool is_ascii_text = true;
+    for (std::streamsize i = 0; i < n; ++i) {
+        unsigned char c = static_cast<unsigned char>(head[i]);
+        if (c == 0 || (c < 0x20 && c != '\t' && c != '\r' && c != '\n')) {
+            is_ascii_text = false;
+            break;
+        }
+    }
+    if (is_ascii_text) return "job";
+
     return "mebes";
 }
 
@@ -504,7 +547,7 @@ std::vector<SessionLayer*> load_any_file_to_session(std::vector<SessionLayer>& s
                                                     const std::string& path,
                                                     const std::string& display_name,
                                                     const std::string& format_hint) {
-    std::string fmt = format_hint.empty() ? detect_format_by_name(display_name) : format_hint;
+    std::string fmt = format_hint.empty() ? detect_format_by_content(path, display_name) : format_hint;
     if (fmt == "gds") {
         GdsLibrary lib = GdsReader::read_file(path);
         double dbu_um = lib.dbu_in_meters > 0.0 ? lib.dbu_in_meters * 1e6 : 0.001;
@@ -521,6 +564,11 @@ std::vector<SessionLayer*> load_any_file_to_session(std::vector<SessionLayer>& s
     if (fmt == "job") {
         auto deck = JobDeckParser::parse_file(path);
         return append_job_deck_layers(store, deck, display_name);
+    }
+    auto fsize = std::filesystem::file_size(path);
+    if (fsize < kMebesSectorBytes) {
+        throw std::runtime_error("MEBES file is smaller than 2048 bytes (size=" +
+                                 std::to_string(fsize) + " bytes)");
     }
     auto doc = MebesReader::read_file(path);
     return append_mebes_layers(store, doc, display_name);
@@ -885,12 +933,13 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     std::ofstream ofs(dest, std::ios::binary | std::ios::trunc);
                     ofs.write(req.body.data(), static_cast<std::streamsize>(req.body.size()));
                 }
+                std::string resolved_fmt = fmt.empty() ? detect_format_by_content(dest.string(), fname) : fmt;
                 std::vector<SessionLayer*> added;
-                if (fmt == "job" || detect_format_by_name(fname) == "job") {
+                if (resolved_fmt == "job") {
                     auto deck = JobDeckParser::parse_text(req.body, dir.empty() ? "." : dir);
                     added = append_job_deck_layers(session_layers, deck, fname);
                 } else {
-                    added = load_any_file_to_session(session_layers, dest.string(), fname, fmt);
+                    added = load_any_file_to_session(session_layers, dest.string(), fname, resolved_fmt);
                 }
                 send_response(client, 200, "OK", "application/json", session_layers_to_json(added));
             } else if (req.method == "POST" && req.path == "/api/overlay-path") {

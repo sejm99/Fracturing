@@ -6,6 +6,7 @@
 #include <ctime>
 #include <fstream>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 
 namespace fracturing {
@@ -191,11 +192,20 @@ void encode_figure(const TrapezoidI& t,
 MebesWriteResult MebesWriter::write_file(const std::string& path,
                                          const StripedPattern& pattern,
                                          const MebesWriteOptions& opts) {
+    // Encode into memory first so errors (e.g. Mode 4 overflow) never leave a 0-byte file on disk
+    std::ostringstream mem(std::ios::binary);
+    MebesWriteResult res = write_stream(mem, pattern, opts);
+    const std::string bytes = mem.str();
+
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     if (!ofs) {
         throw std::runtime_error("Failed to open MEBES output file: " + path);
     }
-    return write_stream(ofs, pattern, opts);
+    ofs.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    if (!ofs.good()) {
+        throw std::runtime_error("I/O error while writing MEBES file: " + path);
+    }
+    return res;
 }
 
 MebesWriteResult MebesWriter::write_stream(std::ostream& out,

@@ -708,6 +708,71 @@ void test_boolean_xor_and_gds_export() {
     expect_true(d0_cnt == 1 && d1_cnt == 1, "Flattened hierarchy must preserve depth 0 (TOP) and depth 1 (SUB_PATCH)");
 }
 
+void test_parallel_boolean_cpu_and_progress() {
+    const auto cpu = BooleanEngine::detect_cpu_info();
+    expect_true(cpu.logical_cores >= 1, "detect_cpu_info logical_cores must be >= 1");
+    expect_true(cpu.available_cores >= 1, "detect_cpu_info available_cores must be >= 1");
+    expect_true(cpu.recommended_cores >= 1 && cpu.recommended_cores <= cpu.available_cores,
+                "detect_cpu_info recommended_cores must be within [1, available_cores]");
+
+    // Build a 16x16 array of overlapping rectangles + a few slanted polygons (260+ shapes)
+    std::vector<Polygon> pa, pb;
+    for (int gy = 0; gy < 16; ++gy) {
+        for (int gx = 0; gx < 16; ++gx) {
+            double x0 = gx * 20.0;
+            double y0 = gy * 20.0;
+            Polygon p1;
+            p1.layer = 1; p1.datatype = 0;
+            p1.vertices = {{x0, y0}, {x0 + 10.0, y0}, {x0 + 10.0, y0 + 10.0}, {x0, y0 + 10.0}};
+            pa.push_back(p1);
+
+            Polygon p2;
+            p2.layer = 2; p2.datatype = 0;
+            // Shifted by +5 in X: overlap is 5x10=50, A-only=50, B-only=50 per cell
+            p2.vertices = {{x0 + 5.0, y0}, {x0 + 15.0, y0}, {x0 + 15.0, y0 + 10.0}, {x0 + 5.0, y0 + 10.0}};
+            pb.push_back(p2);
+        }
+    }
+
+    BooleanOptions opt1;
+    opt1.num_threads = 1;
+    auto r1 = BooleanEngine::compute(pa, pb, BoolOp::Xor, 999, 0, opt1);
+
+    int progress_calls = 0;
+    double last_pct = 0.0;
+    int log_lines = 0;
+    BooleanOptions optN;
+    optN.num_threads = std::min(4u, cpu.available_cores);
+    optN.on_progress = [&](const BooleanProgress& pr) {
+        ++progress_calls;
+        last_pct = pr.percent;
+        if (!pr.message.empty()) ++log_lines;
+    };
+    auto rN = BooleanEngine::compute(pa, pb, BoolOp::Xor, 999, 0, optN);
+
+    const double expected_xor = 256.0 * 100.0; // 256 cells * (50 A-only + 50 B-only)
+    expect_near(r1.total_area_um2, expected_xor, 1e-2, "Single-thread grid XOR area must equal 25600 um^2");
+    expect_near(rN.total_area_um2, expected_xor, 1e-2, "Multi-thread grid XOR area must equal 25600 um^2");
+    expect_near(r1.total_area_um2, rN.total_area_um2, 1e-4, "1-thread and N-thread XOR areas must match");
+    expect_true(progress_calls >= 3, "Progress callback must be invoked multiple times");
+    expect_near(last_pct, 100.0, 1e-3, "Final progress percent must reach 100%");
+    expect_true(log_lines >= 2, "Progress callback must emit human-readable log messages");
+
+    // Verify 1-pass compute_xor_split matches A-only + B-only
+    auto split_res = BooleanEngine::compute_xor_split(pa, pb, 999, 1000, 0, optN);
+    expect_true(!split_res.cancelled, "compute_xor_split should not be cancelled");
+    expect_near(split_res.a_only.total_area_um2, 256.0 * 50.0, 1e-2, "1-pass XOR A-only area must equal 12800 um^2");
+    expect_near(split_res.b_only.total_area_um2, 256.0 * 50.0, 1e-2, "1-pass XOR B-only area must equal 12800 um^2");
+
+    // Verify cancellation flag
+    std::atomic<bool> cancel{true};
+    BooleanOptions optCancel;
+    optCancel.num_threads = 2;
+    optCancel.cancel_flag = &cancel;
+    auto rc = BooleanEngine::compute(pa, pb, BoolOp::Xor, 999, 0, optCancel);
+    expect_true(rc.cancelled, "BooleanEngine::compute must respect cancel_flag");
+}
+
 } // namespace
 
 int main() {
@@ -723,6 +788,7 @@ int main() {
     test_bias_and_offgrid_qa();
     test_pg_work_m1();
     test_boolean_xor_and_gds_export();
+    test_parallel_boolean_cpu_and_progress();
 
     if (g_failures == 0) {
         std::cout << "All tests passed!\n";

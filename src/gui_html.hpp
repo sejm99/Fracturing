@@ -35,9 +35,14 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
     min-height: 100vh; display: flex; flex-direction: column;
   }
   header {
+    position: sticky; top: 0; z-index: 60;
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
     padding: 6px 14px; background: #080c13; border-bottom: 1px solid var(--border);
-    min-height: 40px;
+    min-height: 40px; box-shadow: 0 2px 10px rgba(0,0,0,0.35);
+  }
+  .viewer-top-menu {
+    position: sticky; top: var(--header-h, 40px); z-index: 50;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.45);
   }
   header h1 { margin: 0; font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }
   .badge {
@@ -151,9 +156,32 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   #viewerCanvas { width: 100%; height: calc(100vh - 215px); min-height: 520px; display: block; background: #05080f; }
   .inspect-hud {
     position: absolute; left: 30px; bottom: 10px; z-index: 15;
-    background: rgba(11, 16, 26, 0.92); border: 1px solid rgba(56,189,248,0.55);
+    background: rgba(11, 16, 26, 0.94); border: 1px solid rgba(56,189,248,0.55);
     border-radius: 4px; padding: 7px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 11px; color: #e2e8f0; max-width: 420px; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    font-size: 11px; color: #e2e8f0; max-width: 520px; max-height: calc(100vh - 250px); overflow-y: auto;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+  }
+  .hud-prop-row {
+    display: flex; align-items: center; gap: 3px; flex-wrap: wrap; margin-top: 3px; pointer-events: auto;
+  }
+  .hud-num {
+    width: 64px; padding: 1px 4px; font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 3px; text-align: right;
+  }
+  .hud-num:focus { outline: none; border-color: #38bdf8; background: #1e293b; }
+  .hud-apply-btn {
+    padding: 1px 5px; font-size: 9.5px; line-height: 1.3;
+  }
+  .hud-verts-box {
+    margin-top: 5px; padding: 5px 6px; background: rgba(15, 23, 42, 0.85);
+    border: 1px solid #263248; border-radius: 3px; pointer-events: auto;
+  }
+  .hud-verts-list {
+    max-height: 136px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px;
+    scrollbar-color: #334155 #0b1120; scrollbar-width: thin;
+  }
+  .hud-vert-row {
+    display: flex; align-items: center; gap: 4px; font-size: 10.5px;
   }
   .viewer-statusbar {
     display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
@@ -418,7 +446,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
   <!-- ==================== VIEW 2: MULTI-FORMAT CAD VIEWER ==================== -->
   <div id="viewViewer" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
     <!-- Top Command Bar: File, Save As, Panel Layout & Workspace -->
-    <section class="card" style="padding:7px 10px;">
+    <section class="card viewer-top-menu" style="padding:7px 10px;">
       <div class="row" style="justify-content:space-between;">
         <div class="row">
           <button class="primary" onclick="document.getElementById('overlayFileInput').click()" title="GDS / OASIS / MEBES / Job Deck 파일 열기 (다중 오버랩 지원)">
@@ -1494,6 +1522,27 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
           </select>
         </label>
       </div>
+      <div class="row" style="gap:8px;align-items:center;padding:6px 8px;background:#0d1322;border:1px solid var(--border);border-radius:7px;flex-wrap:wrap;">
+        <span style="font-size:11.5px;color:#93c5fd;font-weight:600;">CPU 코어 (병렬 스레드):</span>
+        <select id="xorCpuThreads" style="min-width:190px;padding:3px 6px;font-size:11.5px;">
+          <option value="0">자동 (호스트 CPU 감지 중...)</option>
+        </select>
+        <span id="xorCpuInfoBadge" class="muted" style="font-size:11px;margin-left:auto;"></span>
+      </div>
+      <div id="xorProgressBox" class="hidden" style="display:flex;flex-direction:column;gap:5px;padding:8px;background:#090d16;border:1px solid #1e3a5f;border-radius:7px;">
+        <div class="row" style="justify-content:space-between;align-items:center;font-size:11.5px;">
+          <span id="xorProgStage" style="color:#38bdf8;font-weight:600;">준비 중...</span>
+          <div class="row" style="gap:8px;align-items:center;">
+            <span id="xorProgTime" class="muted" style="font-family:monospace;font-size:11px;">0.00s</span>
+            <span id="xorProgPct" style="font-family:monospace;font-weight:700;color:#e2e8f0;">0%</span>
+            <button id="xorCancelBtn" class="danger small" style="padding:1px 7px;font-size:10.5px;" onclick="cancelActiveXorJob()">중단</button>
+          </div>
+        </div>
+        <div style="width:100%;height:7px;background:#1e293b;border-radius:4px;overflow:hidden;">
+          <div id="xorProgBar" style="width:0%;height:100%;background:linear-gradient(90deg,#0284c7,#38bdf8);transition:width 0.18s ease;"></div>
+        </div>
+        <pre id="xorLogPre" style="margin:0;max-height:130px;overflow-y:auto;padding:6px 8px;background:#05080f;border:1px solid #1e293b;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;line-height:1.45;color:#cbd5e1;white-space:pre-wrap;"></pre>
+      </div>
       <div id="xorSummaryBox" class="info-bar hidden" style="margin-top:2px;"></div>
       <div id="xorExportRow" class="row hidden" style="gap:6px;padding:8px;background:#0d1322;border:1px solid var(--border);border-radius:7px;justify-content:space-between;">
         <span class="muted" style="font-size:11.5px;">생성된 XOR 레이어 저장:</span>
@@ -1506,7 +1555,7 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
         <button class="danger small" onclick="clearXorOverlay()">XOR 레이어 지우기</button>
         <div class="row" style="gap:6px;">
           <button onclick="closeXorModal()">닫기</button>
-          <button class="primary" onclick="runLayerXor()">실제 도형 XOR 실행</button>
+          <button id="xorRunBtn" class="primary" onclick="runLayerXor()">실제 도형 XOR 실행</button>
         </div>
       </div>
     </div>
@@ -1751,7 +1800,28 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
             <option value="xor">XOR (A ⊕ B)</option>
           </select>
           <select id="leLayerB" style="flex:1;min-width:160px;"></select>
-          <button class="success small" onclick="runLayerOp('boolean')">Boolean 실행</button>
+          <button id="leBoolRunBtn" class="success small" onclick="runLayerOp('boolean')">Boolean 실행</button>
+        </div>
+        <div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap;font-size:11px;">
+          <span class="muted">CPU 코어:</span>
+          <select id="leBoolCpuThreads" style="min-width:170px;padding:2px 5px;font-size:11px;">
+            <option value="0">자동 (호스트 CPU 감지 중...)</option>
+          </select>
+          <span id="leBoolCpuBadge" class="muted" style="font-size:10.5px;"></span>
+        </div>
+        <div id="leBoolProgressBox" class="hidden" style="margin-top:6px;display:flex;flex-direction:column;gap:4px;padding:6px;background:#090d16;border:1px solid #1e3a5f;border-radius:6px;">
+          <div class="row" style="justify-content:space-between;align-items:center;font-size:11px;">
+            <span id="leBoolProgStage" style="color:#38bdf8;font-weight:600;">준비 중...</span>
+            <div class="row" style="gap:6px;align-items:center;">
+              <span id="leBoolProgTime" class="muted" style="font-family:monospace;font-size:10.5px;">0.00s</span>
+              <span id="leBoolProgPct" style="font-family:monospace;font-weight:700;">0%</span>
+              <button id="leBoolCancelBtn" class="danger small" style="padding:1px 6px;font-size:10px;" onclick="cancelActiveBoolJob()">중단</button>
+            </div>
+          </div>
+          <div style="width:100%;height:6px;background:#1e293b;border-radius:4px;overflow:hidden;">
+            <div id="leBoolProgBar" style="width:0%;height:100%;background:linear-gradient(90deg,#16a34a,#4ade80);transition:width 0.18s ease;"></div>
+          </div>
+          <pre id="leBoolLogPre" style="margin:0;max-height:110px;overflow-y:auto;padding:5px 7px;background:#05080f;border:1px solid #1e293b;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;line-height:1.4;color:#cbd5e1;white-space:pre-wrap;"></pre>
         </div>
       </div>
 
@@ -4317,6 +4387,192 @@ function clearSelectedShape() {
   renderCanvas();
 }
 
+let hudVertsExpanded = false;
+
+function toggleHudVertices() {
+  hudVertsExpanded = !hudVertsExpanded;
+  renderInspectHud();
+}
+
+function highlightHudVertex(vi) {
+  if (typeof editHoverHandle !== "undefined") {
+    editHoverHandle = (vi >= 0 && selectedShape && selectedShape.shape) ? { mode: "vertex", idx: vi } : null;
+    renderCanvas();
+  }
+}
+
+function onHudCoordKeyDown(e, action) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (action === "size") applyHudSize();
+    else if (action === "center") applyHudCenter();
+    else if (action === "bbox") applyHudBBox();
+    else if (action === "verts") applyHudVertices();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    e.target.blur();
+    highlightHudVertex(-1);
+    renderInspectHud();
+  }
+}
+
+async function commitSelectedShapeHudEdit(mutatorFn) {
+  if (!layerEditMode || !selectedShape || !selectedShape.shape || !selectedShape.layer) return;
+  const L = selectedShape.layer;
+  const s = selectedShape.shape;
+  pushLayerUndo();
+  const changed = mutatorFn(s, L);
+  if (changed === false) {
+    editUndoStack.pop();
+    return;
+  }
+  highlightHudVertex(-1);
+  await syncLayerToServer(L);
+  renderInspectHud();
+  renderLayerSidebar();
+  recalcDensity();
+  renderCanvas();
+}
+
+function getShapeBBoxFlat(s) {
+  const n = (s.length - 1) >> 1;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = s[1 + i * 2], y = s[2 + i * 2];
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  return { n, minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY, cx: (minX + maxX) * 0.5, cy: (minY + maxY) * 0.5 };
+}
+
+async function applyHudSize() {
+  const newW = parseFloat(document.getElementById("hudPropW")?.value);
+  const newH = parseFloat(document.getElementById("hudPropH")?.value);
+  if (!isFinite(newW) || !isFinite(newH) || newW <= 1e-6 || newH <= 1e-6) {
+    alert("유효한 양수 크기(µm)를 입력해주세요.");
+    return;
+  }
+  await commitSelectedShapeHudEdit(s => {
+    const b = getShapeBBoxFlat(s);
+    if (Math.abs(newW - b.w) < 1e-7 && Math.abs(newH - b.h) < 1e-7) return false;
+    const sx = b.w > 1e-9 ? (newW / b.w) : 1.0;
+    const sy = b.h > 1e-9 ? (newH / b.h) : 1.0;
+    for (let i = 0; i < b.n; i++) {
+      s[1 + i * 2] = b.cx + (s[1 + i * 2] - b.cx) * sx;
+      s[2 + i * 2] = b.cy + (s[2 + i * 2] - b.cy) * sy;
+    }
+    return true;
+  });
+}
+
+async function applyHudCenter() {
+  const newCx = parseFloat(document.getElementById("hudPropCx")?.value);
+  const newCy = parseFloat(document.getElementById("hudPropCy")?.value);
+  if (!isFinite(newCx) || !isFinite(newCy)) {
+    alert("유효한 중심 좌표(µm)를 입력해주세요.");
+    return;
+  }
+  await commitSelectedShapeHudEdit(s => {
+    const b = getShapeBBoxFlat(s);
+    const dx = newCx - b.cx, dy = newCy - b.cy;
+    if (Math.abs(dx) < 1e-7 && Math.abs(dy) < 1e-7) return false;
+    for (let i = 0; i < b.n; i++) {
+      s[1 + i * 2] += dx;
+      s[2 + i * 2] += dy;
+    }
+    return true;
+  });
+}
+
+async function applyHudBBox() {
+  let nx0 = parseFloat(document.getElementById("hudPropMinX")?.value);
+  let ny0 = parseFloat(document.getElementById("hudPropMinY")?.value);
+  let nx1 = parseFloat(document.getElementById("hudPropMaxX")?.value);
+  let ny1 = parseFloat(document.getElementById("hudPropMaxY")?.value);
+  if (!isFinite(nx0) || !isFinite(ny0) || !isFinite(nx1) || !isFinite(ny1)) {
+    alert("유효한 BBox 좌표(µm)를 입력해주세요.");
+    return;
+  }
+  if (nx1 < nx0) [nx0, nx1] = [nx1, nx0];
+  if (ny1 < ny0) [ny0, ny1] = [ny1, ny0];
+  if ((nx1 - nx0) <= 1e-6 || (ny1 - ny0) <= 1e-6) {
+    alert("BBox의 폭과 높이는 0보다 커야 합니다.");
+    return;
+  }
+  await commitSelectedShapeHudEdit(s => {
+    const b = getShapeBBoxFlat(s);
+    if (Math.abs(nx0 - b.minX) < 1e-7 && Math.abs(ny0 - b.minY) < 1e-7 &&
+        Math.abs(nx1 - b.maxX) < 1e-7 && Math.abs(ny1 - b.maxY) < 1e-7) return false;
+    const nw = nx1 - nx0, nh = ny1 - ny0;
+    for (let i = 0; i < b.n; i++) {
+      s[1 + i * 2] = b.w > 1e-9 ? (nx0 + (s[1 + i * 2] - b.minX) * (nw / b.w)) : (nx0 + nx1) * 0.5;
+      s[2 + i * 2] = b.h > 1e-9 ? (ny0 + (s[2 + i * 2] - b.minY) * (nh / b.h)) : (ny0 + ny1) * 0.5;
+    }
+    return true;
+  });
+}
+
+async function applyHudVertices() {
+  const rows = document.querySelectorAll("#inspectHud .hud-vert-row");
+  const pts = [];
+  for (const row of rows) {
+    const vx = parseFloat(row.querySelector(".hud-vert-x")?.value);
+    const vy = parseFloat(row.querySelector(".hud-vert-y")?.value);
+    if (!isFinite(vx) || !isFinite(vy)) {
+      alert("모든 꼭짓점에 유효한 숫자 좌표를 입력해주세요.");
+      return;
+    }
+    pts.push([vx, vy]);
+  }
+  if (pts.length < 3) {
+    alert("최소 3개 이상의 꼭짓점이 필요합니다.");
+    return;
+  }
+  await commitSelectedShapeHudEdit(s => {
+    const oldN = (s.length - 1) >> 1;
+    let same = (pts.length === oldN);
+    if (same) {
+      for (let i = 0; i < oldN; i++) {
+        if (Math.abs(s[1 + i * 2] - pts[i][0]) > 1e-7 || Math.abs(s[2 + i * 2] - pts[i][1]) > 1e-7) {
+          same = false; break;
+        }
+      }
+    }
+    if (same) return false;
+    if (pts.length !== oldN) s[0] = 3;
+    s.length = 1 + pts.length * 2;
+    for (let i = 0; i < pts.length; i++) {
+      s[1 + i * 2] = pts[i][0];
+      s[2 + i * 2] = pts[i][1];
+    }
+    return true;
+  });
+}
+
+async function addHudVertex() {
+  hudVertsExpanded = true;
+  await commitSelectedShapeHudEdit(s => {
+    const n = (s.length - 1) >> 1;
+    if (n < 3) return false;
+    const mx = 0.5 * (s[1 + (n - 1) * 2] + s[1]);
+    const my = 0.5 * (s[2 + (n - 1) * 2] + s[2]);
+    s[0] = 3;
+    s.push(mx, my);
+    return true;
+  });
+}
+
+async function removeHudVertex(vi) {
+  hudVertsExpanded = true;
+  await commitSelectedShapeHudEdit(s => {
+    const n = (s.length - 1) >> 1;
+    if (n <= 3 || vi < 0 || vi >= n) return false;
+    s.splice(1 + vi * 2, 2);
+    s[0] = 3;
+    return true;
+  });
+}
+
 function renderInspectHud() {
   const hud = document.getElementById("inspectHud");
   if (!hud) return;
@@ -4336,12 +4592,80 @@ function renderInspectHud() {
   }
   const width = isFinite(minX) ? (maxX - minX) : 0;
   const height = isFinite(minY) ? (maxY - minY) : 0;
+  const cx = isFinite(minX) ? (minX + maxX) * 0.5 : 0;
+  const cy = isFinite(minY) ? (minY + maxY) * 0.5 : 0;
   const area = Math.abs(area2) * 0.5;
+  d.minX = minX; d.minY = minY; d.maxX = maxX; d.maxY = maxY;
+  d.width = width; d.height = height; d.area = area; d.vertices = n;
+
   const typeName = d.typeName || (n === 4 ? "Rectangle/Quad" : `Polygon(${n})`);
-  const title = (typeof currentLang !== "undefined" && currentLang === "en") ? "Shape Inspector" : "도형 속성 인스펙터";
+  const isEn = (typeof currentLang !== "undefined" && currentLang === "en");
+  const title = isEn ? "Shape Inspector" : "도형 속성 인스펙터";
+  const applyLbl = isEn ? "Apply" : "적용";
   const layerOpts = overlayLayers.map((ol, i) =>
     `<option value="${i}" ${ol === L ? "selected" : ""}>L${ol.layer}:${ol.datatype} (${esc(ol.displaySourceFile || ol.source_file || ol.name)})</option>`
   ).join("");
+
+  let vertsHtml = "";
+  if (hudVertsExpanded) {
+    const vRows = [];
+    for (let i = 0; i < n; i++) {
+      const vx = s[1 + i * 2], vy = s[2 + i * 2];
+      if (layerEditMode) {
+        const delBtn = (n > 3)
+          ? `<button class="danger small hud-apply-btn" onclick="removeHudVertex(${i})" title="${isEn ? "Delete vertex" : "꼭짓점 삭제"}">×</button>`
+          : "";
+        vRows.push(`<div class="hud-vert-row">
+          <span class="muted" style="width:24px;">V${i + 1}</span>
+          <span class="muted">X</span><input class="hud-num hud-vert-x" type="number" step="any" value="${vx.toFixed(4)}" onfocus="highlightHudVertex(${i})" onblur="highlightHudVertex(-1)" onkeydown="onHudCoordKeyDown(event,'verts')" />
+          <span class="muted">Y</span><input class="hud-num hud-vert-y" type="number" step="any" value="${vy.toFixed(4)}" onfocus="highlightHudVertex(${i})" onblur="highlightHudVertex(-1)" onkeydown="onHudCoordKeyDown(event,'verts')" />
+          ${delBtn}
+        </div>`);
+      } else {
+        vRows.push(`<div class="hud-vert-row"><span class="muted" style="width:24px;">V${i + 1}</span><span>(${vx.toFixed(4)}, ${vy.toFixed(4)}) µm</span></div>`);
+      }
+    }
+    const vFooter = layerEditMode ? `
+      <div class="row" style="gap:4px;margin-top:4px;justify-content:space-between;">
+        <button class="small hud-apply-btn" onclick="addHudVertex()">${isEn ? "+ Vertex" : "+ 꼭짓점"}</button>
+        <button class="primary small hud-apply-btn" onclick="applyHudVertices()">${isEn ? "Apply Vertices" : "꼭짓점 적용"}</button>
+      </div>` : "";
+    vertsHtml = `<div class="hud-verts-box"><div class="hud-verts-list">${vRows.join("")}</div>${vFooter}</div>`;
+  }
+
+  const propsHtml = layerEditMode ? `
+    <div class="hud-prop-row">
+      <span class="muted">Size:</span>
+      <input id="hudPropW" class="hud-num" type="number" step="any" value="${width.toFixed(4)}" onkeydown="onHudCoordKeyDown(event,'size')" title="${isEn ? "Width (µm)" : "가로 폭 (µm)"}" />
+      <span>×</span>
+      <input id="hudPropH" class="hud-num" type="number" step="any" value="${height.toFixed(4)}" onkeydown="onHudCoordKeyDown(event,'size')" title="${isEn ? "Height (µm)" : "세로 높이 (µm)"}" />
+      <span class="muted">µm</span>
+      <button class="small hud-apply-btn" onclick="applyHudSize()">${applyLbl}</button>
+      <button class="small hud-apply-btn" style="margin-left:auto;" onclick="toggleHudVertices()" title="${isEn ? "Edit vertex coordinates" : "꼭짓점 좌표 편집"}">V:${n} ${hudVertsExpanded ? "▴" : "▾"}</button>
+    </div>
+    <div class="hud-prop-row">
+      <span class="muted">Area:</span> <b>${area.toFixed(4)}</b> <span class="muted">µm² · Center:</span>
+      <span>(</span><input id="hudPropCx" class="hud-num" type="number" step="any" value="${cx.toFixed(4)}" onkeydown="onHudCoordKeyDown(event,'center')" title="Center X (µm)" /><span>,</span>
+      <input id="hudPropCy" class="hud-num" type="number" step="any" value="${cy.toFixed(4)}" onkeydown="onHudCoordKeyDown(event,'center')" title="Center Y (µm)" /><span>)</span>
+      <button class="small hud-apply-btn" onclick="applyHudCenter()">${applyLbl}</button>
+    </div>
+    <div class="hud-prop-row">
+      <span class="muted">BBox:</span>
+      <span>(</span><input id="hudPropMinX" class="hud-num" type="number" step="any" value="${minX.toFixed(4)}" onkeydown="onHudCoordKeyDown(event,'bbox')" title="Min X (µm)" /><span>,</span>
+      <input id="hudPropMinY" class="hud-num" type="number" step="any" value="${minY.toFixed(4)}" onkeydown="onHudCoordKeyDown(event,'bbox')" title="Min Y (µm)" /><span>)~(</span>
+      <input id="hudPropMaxX" class="hud-num" type="number" step="any" value="${maxX.toFixed(4)}" onkeydown="onHudCoordKeyDown(event,'bbox')" title="Max X (µm)" /><span>,</span>
+      <input id="hudPropMaxY" class="hud-num" type="number" step="any" value="${maxY.toFixed(4)}" onkeydown="onHudCoordKeyDown(event,'bbox')" title="Max Y (µm)" /><span>)</span>
+      <button class="small hud-apply-btn" onclick="applyHudBBox()">${applyLbl}</button>
+    </div>
+    ${vertsHtml}` : `
+    <div style="display:flex;align-items:center;gap:6px;pointer-events:auto;">
+      <span>Size: <b>${width.toFixed(4)} × ${height.toFixed(4)} µm</b> · Vertices: <b>${n}</b></span>
+      <button class="small hud-apply-btn" style="margin-left:auto;" onclick="toggleHudVertices()">${isEn ? "Coords" : "좌표"} ${hudVertsExpanded ? "▴" : "▾"}</button>
+    </div>
+    <div>Area: <b>${area.toFixed(4)} µm²</b> · Center: <b>(${cx.toFixed(3)}, ${cy.toFixed(3)})</b></div>
+    <div>BBox: (${minX.toFixed(3)}, ${minY.toFixed(3)}) ~ (${maxX.toFixed(3)}, ${maxY.toFixed(3)}) µm</div>
+    ${vertsHtml}`;
+
   const editControlsHtml = layerEditMode ? `
     <div style="margin-top:6px;padding-top:6px;border-top:1px solid #263248;display:flex;flex-direction:column;gap:5px;pointer-events:auto;">
       <div class="row" style="gap:4px;align-items:center;">
@@ -4361,14 +4685,15 @@ function renderInspectHud() {
     </div>`;
 
   hud.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;border-bottom:1px solid #263248;padding-bottom:3px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;border-bottom:1px solid #263248;padding-bottom:3px;gap:6px;">
       <b style="color:#38bdf8;">${title} — L${L.layer}:${L.datatype} (${typeName})</b>
-      <button class="small" style="padding:1px 5px;font-size:10px;" onclick="clearSelectedShape()">×</button>
+      <div style="display:flex;gap:3px;pointer-events:auto;">
+        <button class="small" style="padding:1px 5px;font-size:10px;" onclick="openF3PropsModal('shape')" title="${isEn ? "Open full properties dialog (F3)" : "상세 속성 창 열기 (F3)"}">F3</button>
+        <button class="small" style="padding:1px 5px;font-size:10px;" onclick="clearSelectedShape()">×</button>
+      </div>
     </div>
     <div>DB: <span style="color:#cbd5e1;">${esc(L.displaySourceFile || L.source_file || L.name)}</span> (${esc(L.source_format || L.format || "")})</div>
-    <div>Size: <b>${width.toFixed(4)} × ${height.toFixed(4)} µm</b> · Vertices: <b>${n}</b></div>
-    <div>Area: <b>${area.toFixed(4)} µm²</b> · Center: <b>(${((minX+maxX)*0.5).toFixed(3)}, ${((minY+maxY)*0.5).toFixed(3)})</b></div>
-    <div>BBox: (${minX.toFixed(3)}, ${minY.toFixed(3)}) ~ (${maxX.toFixed(3)}, ${maxY.toFixed(3)}) µm</div>
+    ${propsHtml}
     ${editControlsHtml}`;
   hud.classList.remove("hidden");
 }
@@ -5526,6 +5851,141 @@ let xorOverlay = null;
 let viewerMarkers = [];
 let activeMarkerIdx = -1;
 
+let hostCpuInfo = null;
+let activeXorJobId = null;
+let activeBoolJobId = null;
+
+async function loadHostCpuInfo() {
+  if (!hostCpuInfo) {
+    try {
+      const resp = await fetch("/api/system-info");
+      if (resp.ok) hostCpuInfo = await resp.json();
+    } catch (_) {}
+  }
+  const info = hostCpuInfo || { logical_cores: 1, available_cores: 1, recommended_cores: 1, platform: "unknown" };
+  const avail = Math.max(1, Number(info.available_cores) || 1);
+  const rec = Math.max(1, Math.min(avail, Number(info.recommended_cores) || 1));
+  const logical = Math.max(avail, Number(info.logical_cores) || avail);
+  const plat = String(info.platform || "").toUpperCase();
+
+  const buildOpts = () => {
+    const opts = [`<option value="0">자동 (권장: ${rec} / ${avail} 코어)</option>`];
+    const counts = new Set();
+    if (avail <= 32) {
+      for (let c = 1; c <= avail; c++) counts.add(c);
+    } else {
+      for (const c of [1, 2, 4, 6, 8, 12, 16, 20, 24, 28, 32]) {
+        if (c <= avail) counts.add(c);
+      }
+      for (let c = 40; c <= avail; c += 8) counts.add(c);
+      counts.add(rec);
+      counts.add(avail);
+    }
+    const sorted = Array.from(counts).sort((a, b) => a - b);
+    for (const c of sorted) {
+      const tag = (c === avail) ? " (최대)" : (c === rec ? " (권장)" : (c === 1 ? " (단일 스레드)" : ""));
+      opts.push(`<option value="${c}">${c} 코어${tag}</option>`);
+    }
+    return opts.join("");
+  };
+
+  const optHtml = buildOpts();
+  const badgeText = `${plat ? plat + " · " : ""}가용 ${avail}코어${logical > avail ? " (전체 " + logical + ")" : ""}`;
+  for (const [selId, badgeId] of [["xorCpuThreads", "xorCpuInfoBadge"], ["leBoolCpuThreads", "leBoolCpuBadge"]]) {
+    const sel = document.getElementById(selId);
+    if (sel) {
+      const prev = sel.value;
+      sel.innerHTML = optHtml;
+      if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+    }
+    const badge = document.getElementById(badgeId);
+    if (badge) badge.textContent = badgeText;
+  }
+}
+
+function formatJobSec(ms) {
+  const s = Math.max(0, Number(ms || 0) / 1000);
+  if (s < 60) return `${s.toFixed(2)}s`;
+  const m = Math.floor(s / 60);
+  return `${m}m ${(s - m * 60).toFixed(1)}s`;
+}
+
+async function pollAsyncBoolJob(jobId, ui) {
+  const stageLabels = {
+    init: "초기화 중...",
+    collect: "도형 엣지 수집 중...",
+    partition: "Y-스트립 공간 분할 중...",
+    compute: "멀티코어 스캔라인 연산 중...",
+    merge: "결과 병합 및 면적 집계 중...",
+    done: "연산 완료",
+    cancelled: "연산 중단됨",
+    error: "연산 오류"
+  };
+
+  let logOffset = 0;
+  if (ui.box) ui.box.classList.remove("hidden");
+  if (ui.logPre) ui.logPre.textContent = "";
+  if (ui.bar) ui.bar.style.width = "0%";
+  if (ui.pct) ui.pct.textContent = "0%";
+  if (ui.stage) ui.stage.textContent = "작업 시작 중...";
+  if (ui.time) ui.time.textContent = "0.00s";
+  if (ui.cancelBtn) { ui.cancelBtn.disabled = false; ui.cancelBtn.classList.remove("hidden"); }
+
+  while (true) {
+    let st;
+    try {
+      const resp = await fetch(`/api/jobs/status?id=${encodeURIComponent(jobId)}&log_from=${logOffset}`);
+      st = await resp.json();
+      if (!resp.ok) throw new Error(st.error || `HTTP ${resp.status}`);
+    } catch (err) {
+      if (ui.stage) ui.stage.textContent = "상태 조회 오류: " + err.message;
+      if (ui.cancelBtn) ui.cancelBtn.classList.add("hidden");
+      return { state: "error", error: err.message };
+    }
+
+    if (Array.isArray(st.logs) && st.logs.length > 0 && ui.logPre) {
+      ui.logPre.textContent += (ui.logPre.textContent ? "\n" : "") + st.logs.join("\n");
+      ui.logPre.scrollTop = ui.logPre.scrollHeight;
+    }
+    logOffset = Number(st.log_total || logOffset);
+
+    const pct = Math.max(0, Math.min(100, Number(st.percent || 0)));
+    if (ui.bar) ui.bar.style.width = `${pct.toFixed(1)}%`;
+    if (ui.pct) ui.pct.textContent = `${pct.toFixed(1)}%`;
+
+    const elapsedMs = Number(st.elapsed_ms || 0);
+    let timeStr = formatJobSec(elapsedMs);
+    if (st.state === "running" && pct > 10 && pct < 98) {
+      const etaMs = elapsedMs * ((100 - pct) / pct);
+      timeStr += ` · ETA ~${formatJobSec(etaMs)}`;
+    }
+    if (ui.time) ui.time.textContent = timeStr;
+
+    const stripTxt = (st.total_strips > 0) ? ` (${st.done_strips}/${st.total_strips} 스트립 · ${st.threads_used || 1}T)` : ` (${st.threads_used || 1}T)`;
+    if (ui.stage) ui.stage.textContent = (stageLabels[st.stage] || st.stage || "실행 중...") + stripTxt;
+
+    if (st.state === "done" || st.state === "cancelled" || st.state === "error") {
+      if (ui.cancelBtn) ui.cancelBtn.classList.add("hidden");
+      return st;
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
+async function cancelActiveXorJob() {
+  if (!activeXorJobId) return;
+  const btn = document.getElementById("xorCancelBtn");
+  if (btn) btn.disabled = true;
+  try { await fetch(`/api/jobs/cancel?id=${encodeURIComponent(activeXorJobId)}`, { method: "POST" }); } catch (_) {}
+}
+
+async function cancelActiveBoolJob() {
+  if (!activeBoolJobId) return;
+  const btn = document.getElementById("leBoolCancelBtn");
+  if (btn) btn.disabled = true;
+  try { await fetch(`/api/jobs/cancel?id=${encodeURIComponent(activeBoolJobId)}`, { method: "POST" }); } catch (_) {}
+}
+
 function openXorModal() {
   if (overlayLayers.length < 2) {
     alert((typeof currentLang !== "undefined" && currentLang === "en")
@@ -5546,6 +6006,7 @@ function openXorModal() {
   selB.value = String(Math.min(1, overlayLayers.length - 1));
   const box = document.getElementById("xorSummaryBox");
   if (box) box.classList.add("hidden");
+  loadHostCpuInfo();
   document.getElementById("xorModal")?.classList.remove("hidden");
 }
 
@@ -5570,6 +6031,7 @@ function clearXorOverlay() {
 }
 
 async function runLayerXor() {
+  if (activeXorJobId) return;
   const idxA = parseInt(document.getElementById("xorLayerA")?.value || "0", 10);
   const idxB = parseInt(document.getElementById("xorLayerB")?.value || "1", 10);
   const LA = overlayLayers[idxA], LB = overlayLayers[idxB];
@@ -5578,6 +6040,7 @@ async function runLayerXor() {
   const outLayer = parseInt(document.getElementById("xorOutLayer")?.value || "999", 10);
   const outDt = parseInt(document.getElementById("xorOutDt")?.value || "0", 10);
   const split = document.getElementById("xorSplitMode")?.value || "0";
+  const threads = document.getElementById("xorCpuThreads")?.value || "0";
 
   const qs = new URLSearchParams({
     a: String(LA.id),
@@ -5585,6 +6048,7 @@ async function runLayerXor() {
     layer: String(isFinite(outLayer) ? outLayer : 999),
     dt: String(isFinite(outDt) ? outDt : 0),
     split,
+    threads,
     dx_a: String(LA.shiftX || 0),
     dy_a: String(LA.shiftY || 0),
     sc_a: String(LA.scaleFactor || 1),
@@ -5593,56 +6057,86 @@ async function runLayerXor() {
     sc_b: String(LB.scaleFactor || 1)
   });
 
-  const resp = await fetch("/api/xor-layers?" + qs.toString(), { method: "POST" });
-  const data = await resp.json();
-  if (!resp.ok) {
-    alert("도형 XOR 연산 오류: " + (data.error || resp.status));
-    return;
-  }
+  const runBtn = document.getElementById("xorRunBtn");
+  if (runBtn) runBtn.disabled = true;
+  document.getElementById("xorSummaryBox")?.classList.add("hidden");
 
-  // Remove previous XOR layers & XOR markers before adding new result
-  overlayLayers = overlayLayers.filter(L => (L.source_format || "").toLowerCase() !== "xor");
-  viewerMarkers = viewerMarkers.filter(m => m.type !== "xor");
-  lastXorLayerIds = data.created_ids || [];
-
-  const newLayers = (data.overlay && data.overlay.layers) ? data.overlay.layers : [];
-  if (newLayers.length) {
-    appendOverlayLayers(newLayers, false);
-    // Color XOR layers distinctly (Red / Magenta)
-    const xorColors = ["#f43f5e", "#d946ef"];
-    let ci = 0;
-    for (const L of overlayLayers) {
-      if ((L.source_format || "").toLowerCase() === "xor") {
-        L.color = xorColors[ci % xorColors.length];
-        L.opacity = 0.65;
-        ci++;
-      }
+  try {
+    const startResp = await fetch("/api/xor-layers/start?" + qs.toString(), { method: "POST" });
+    const startData = await startResp.json();
+    if (!startResp.ok || !startData.job_id) {
+      alert("도형 XOR 연산 시작 오류: " + (startData.error || startResp.status));
+      return;
     }
-    renderLayerSidebar();
-  }
 
-  const marks = data.markers || [];
-  for (const m of marks) {
-    viewerMarkers.push({ x: m.x, y: m.y, bbox: m.bbox || null, label: `XOR ${m.kind}`, type: "xor" });
-  }
-  if (marks.length > 0) activeMarkerIdx = viewerMarkers.length - marks.length;
-  renderMarkerList();
+    activeXorJobId = startData.job_id;
+    const finalSt = await pollAsyncBoolJob(activeXorJobId, {
+      box: document.getElementById("xorProgressBox"),
+      stage: document.getElementById("xorProgStage"),
+      time: document.getElementById("xorProgTime"),
+      pct: document.getElementById("xorProgPct"),
+      bar: document.getElementById("xorProgBar"),
+      logPre: document.getElementById("xorLogPre"),
+      cancelBtn: document.getElementById("xorCancelBtn")
+    });
 
-  const totalDiff = data.total_diff_count || 0;
-  const totalArea = Number(data.total_diff_area_um2 || 0);
-  const box = document.getElementById("xorSummaryBox");
-  if (box) {
-    box.innerHTML = totalDiff === 0
-      ? `<span class="badge ok">✓ 100% 일치 (차이 도형 0개)</span><span>두 레이어의 도형이 기하학적으로 완전히 동일합니다.</span>`
-      : `<span class="badge warn">차이 도형: ${totalDiff.toLocaleString()}개</span>
-         <span>총 차이 면적: <b>${totalArea.toFixed(4)} µm²</b></span>
-         <span>A-only: <b>${data.a_only_count}개</b> (${Number(data.a_only_area_um2).toFixed(3)} µm²)</span>
-         <span>B-only: <b>${data.b_only_count}개</b> (${Number(data.b_only_area_um2).toFixed(3)} µm²)</span>`;
-    box.classList.remove("hidden");
+    if (finalSt.state === "cancelled") return;
+    if (finalSt.state !== "done" || !finalSt.result) {
+      alert("도형 XOR 연산 오류: " + (finalSt.error || "알 수 없는 오류"));
+      return;
+    }
+
+    const data = finalSt.result;
+    // Remove previous XOR layers & XOR markers before adding new result
+    overlayLayers = overlayLayers.filter(L => (L.source_format || "").toLowerCase() !== "xor");
+    viewerMarkers = viewerMarkers.filter(m => m.type !== "xor");
+    lastXorLayerIds = data.created_ids || [];
+
+    const newLayers = (data.overlay && data.overlay.layers) ? data.overlay.layers : [];
+    if (newLayers.length) {
+      appendOverlayLayers(newLayers, false);
+      // Color XOR layers distinctly (Red / Magenta)
+      const xorColors = ["#f43f5e", "#d946ef"];
+      let ci = 0;
+      for (const L of overlayLayers) {
+        if ((L.source_format || "").toLowerCase() === "xor") {
+          L.color = xorColors[ci % xorColors.length];
+          L.opacity = 0.65;
+          ci++;
+        }
+      }
+      renderLayerSidebar();
+    }
+
+    const marks = data.markers || [];
+    for (const m of marks) {
+      viewerMarkers.push({ x: m.x, y: m.y, bbox: m.bbox || null, label: `XOR ${m.kind}`, type: "xor" });
+    }
+    if (marks.length > 0) activeMarkerIdx = viewerMarkers.length - marks.length;
+    renderMarkerList();
+
+    const totalDiff = data.total_diff_count || 0;
+    const totalArea = Number(data.total_diff_area_um2 || 0);
+    const secStr = formatJobSec(data.elapsed_ms || finalSt.elapsed_ms || 0);
+    const thrStr = `${data.threads_used || finalSt.threads_used || 1}T`;
+    const box = document.getElementById("xorSummaryBox");
+    if (box) {
+      box.innerHTML = totalDiff === 0
+        ? `<span class="badge ok">✓ 100% 일치 (차이 도형 0개)</span><span>두 레이어의 도형이 기하학적으로 완전히 동일합니다. (${secStr} · ${thrStr})</span>`
+        : `<span class="badge warn">차이 도형: ${totalDiff.toLocaleString()}개</span>
+           <span>총 차이 면적: <b>${totalArea.toFixed(4)} µm²</b></span>
+           <span>A-only: <b>${data.a_only_count}개</b> (${Number(data.a_only_area_um2).toFixed(3)} µm²)</span>
+           <span>B-only: <b>${data.b_only_count}개</b> (${Number(data.b_only_area_um2).toFixed(3)} µm²)</span>
+           <span class="muted">(${secStr} · ${thrStr})</span>`;
+      box.classList.remove("hidden");
+    }
+    const expRow = document.getElementById("xorExportRow");
+    if (expRow) expRow.classList.toggle("hidden", lastXorLayerIds.length === 0);
+    renderCanvas();
+  } finally {
+    activeXorJobId = null;
+    if (runBtn) runBtn.disabled = false;
   }
-  const expRow = document.getElementById("xorExportRow");
-  if (expRow) expRow.classList.toggle("hidden", lastXorLayerIds.length === 0);
-  renderCanvas();
 }
 
 async function exportXorResult(fmt) {
@@ -6546,7 +7040,149 @@ function renumberCdSites() {
   });
 }
 
-function addCdSite(x, y, dir, targetNm, category, note) {
+function getPolyRaySpansAt(s, wx, wy) {
+  const n = (s.length - 1) >> 1;
+  if (n < 3) return { spanX: 0, spanY: 0 };
+  const xs = [];
+  const ys = [];
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const x1 = s[1 + i * 2], y1 = s[2 + i * 2];
+    const x2 = s[1 + j * 2], y2 = s[2 + j * 2];
+    if ((y1 <= wy && y2 > wy) || (y2 <= wy && y1 > wy)) {
+      xs.push(x1 + ((wy - y1) * (x2 - x1)) / (y2 - y1));
+    }
+    if ((x1 <= wx && x2 > wx) || (x2 <= wx && x1 > wx)) {
+      ys.push(y1 + ((wx - x1) * (y2 - y1)) / (x2 - x1));
+    }
+  }
+  xs.sort((a, b) => a - b);
+  ys.sort((a, b) => a - b);
+  let spanX = 0, spanY = 0;
+  for (let k = 0; k + 1 < xs.length; k += 2) {
+    if (xs[k] <= wx + 1e-7 && xs[k + 1] >= wx - 1e-7) {
+      spanX = xs[k + 1] - xs[k];
+      break;
+    }
+  }
+  for (let k = 0; k + 1 < ys.length; k += 2) {
+    if (ys[k] <= wy + 1e-7 && ys[k + 1] >= wy - 1e-7) {
+      spanY = ys[k + 1] - ys[k];
+      break;
+    }
+  }
+  return { spanX, spanY };
+}
+
+function measureCdAtPoint(wx, wy, preferredDir) {
+  const layers = overlayLayers.filter(L => L.visible);
+  const searchLayers = layers.length ? layers : overlayLayers;
+
+  // 1. Check if (wx, wy) is inside any visible polygon -> Line tone
+  let bestHit = null;
+  for (let li = searchLayers.length - 1; li >= 0; --li) {
+    const L = searchLayers[li];
+    for (let si = (L.shapes || []).length - 1; si >= 0; --si) {
+      const s = L.shapes[si];
+      if (!s || s.length < 7 || !pointInPolyFlat(wx, wy, s)) continue;
+      const { spanX, spanY } = getPolyRaySpansAt(s, wx, wy);
+      const minDim = Math.min(spanX > 1e-7 ? spanX : Infinity, spanY > 1e-7 ? spanY : Infinity);
+      if (!isFinite(minDim)) continue;
+      if (!bestHit || minDim < bestHit.minDim) {
+        bestHit = { spanX, spanY, minDim };
+      }
+    }
+  }
+  if (bestHit) {
+    let dir = "H";
+    let widthUm = 0;
+    if (preferredDir === "H" && bestHit.spanX > 1e-7) {
+      dir = "H"; widthUm = bestHit.spanX;
+    } else if (preferredDir === "V" && bestHit.spanY > 1e-7) {
+      dir = "V"; widthUm = bestHit.spanY;
+    } else if (bestHit.spanY > 1e-7 && (!(bestHit.spanX > 1e-7) || bestHit.spanY <= bestHit.spanX)) {
+      dir = "V"; widthUm = bestHit.spanY;
+    } else {
+      dir = "H"; widthUm = bestHit.spanX;
+    }
+    return {
+      found: true,
+      tone: "Line",
+      dir,
+      widthUm,
+      targetNm: Number((widthUm * 1000).toFixed(2))
+    };
+  }
+
+  // 2. Otherwise (wx, wy) is outside shapes -> cast horizontal & vertical rays for Space tone
+  let maxLeftX = -Infinity, minRightX = Infinity;
+  let maxBotY = -Infinity, minTopY = Infinity;
+  for (const L of searchLayers) {
+    for (const s of (L.shapes || [])) {
+      const n = (s.length - 1) >> 1;
+      if (n < 3) continue;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const x1 = s[1 + i * 2], y1 = s[2 + i * 2];
+        const x2 = s[1 + j * 2], y2 = s[2 + j * 2];
+        if ((y1 <= wy && y2 > wy) || (y2 <= wy && y1 > wy)) {
+          const ix = x1 + ((wy - y1) * (x2 - x1)) / (y2 - y1);
+          if (ix < wx - 1e-7 && ix > maxLeftX) maxLeftX = ix;
+          if (ix > wx + 1e-7 && ix < minRightX) minRightX = ix;
+        }
+        if ((x1 <= wx && x2 > wx) || (x2 <= wx && x1 > wx)) {
+          const iy = y1 + ((wx - x1) * (y2 - y1)) / (x2 - x1);
+          if (iy < wy - 1e-7 && iy > maxBotY) maxBotY = iy;
+          if (iy > wy + 1e-7 && iy < minTopY) minTopY = iy;
+        }
+      }
+    }
+  }
+  const spaceX = (isFinite(maxLeftX) && isFinite(minRightX)) ? (minRightX - maxLeftX) : 0;
+  const spaceY = (isFinite(maxBotY) && isFinite(minTopY)) ? (minTopY - maxBotY) : 0;
+  if (spaceX > 1e-7 || spaceY > 1e-7) {
+    let dir = "H", widthUm = 0;
+    if (preferredDir === "H" && spaceX > 1e-7) {
+      dir = "H"; widthUm = spaceX;
+    } else if (preferredDir === "V" && spaceY > 1e-7) {
+      dir = "V"; widthUm = spaceY;
+    } else if (spaceY > 1e-7 && (!(spaceX > 1e-7) || spaceY <= spaceX)) {
+      dir = "V"; widthUm = spaceY;
+    } else {
+      dir = "H"; widthUm = spaceX;
+    }
+    return {
+      found: true,
+      tone: "Space",
+      dir,
+      widthUm,
+      targetNm: Number((widthUm * 1000).toFixed(2))
+    };
+  }
+
+  // 3. Fallback: check nearest ruler/E2E measurement near (wx, wy)
+  let bestMeas = null, bestD = Infinity;
+  for (const m of (measurements || [])) {
+    if ((m.type !== "ruler" && m.type !== "oneedge") || !m.p1 || !m.p2) continue;
+    const mx = 0.5 * (m.p1.x + m.p2.x), my = 0.5 * (m.p1.y + m.p2.y);
+    const md = Math.hypot(wx - mx, wy - my);
+    const len = Math.hypot(m.p2.x - m.p1.x, m.p2.y - m.p1.y);
+    if (len > 1e-7 && md < Math.max(5.0, len * 3.0) && md < bestD) {
+      bestD = md;
+      const dx = Math.abs(m.p2.x - m.p1.x), dy = Math.abs(m.p2.y - m.p1.y);
+      bestMeas = {
+        found: true,
+        tone: "Line",
+        dir: dy > dx * 2.0 ? "V" : (dx > dy * 2.0 ? "H" : "45°"),
+        widthUm: len,
+        targetNm: Number((len * 1000).toFixed(2))
+      };
+    }
+  }
+  if (bestMeas) return bestMeas;
+
+  return { found: false, tone: "Line", dir: preferredDir || "H", widthUm: 0, targetNm: 130.0 };
+}
+
+function addCdSite(x, y, dir, targetNm, category, note, tone) {
   const defFov = parseFloat(document.getElementById("cdDefaultFov")?.value || "10") || 10;
   const defTol = parseFloat(document.getElementById("cdDefaultTol")?.value || "5") || 5;
   cdGuideSites.push({
@@ -6555,13 +7191,32 @@ function addCdSite(x, y, dir, targetNm, category, note) {
     x: Number(x) || 0,
     y: Number(y) || 0,
     dir: dir || "H",
-    tone: "Line",
+    tone: tone || "Line",
     targetNm: Number(targetNm) > 0 ? Number(targetNm) : 130.0,
     tolNm: defTol,
     fovUm: defFov,
     note: note || ""
   });
   renumberCdSites();
+  renderCdSitesTable();
+  renderCanvas();
+}
+
+function remeasureCdSite(idx, preferredDir) {
+  const s = cdGuideSites[idx];
+  if (!s) return;
+  const meas = measureCdAtPoint(s.x, s.y, preferredDir || "");
+  if (meas.found) {
+    s.dir = preferredDir || meas.dir;
+    s.tone = meas.tone;
+    s.targetNm = meas.targetNm;
+    if (meas.widthUm > 0) {
+      const defFov = parseFloat(document.getElementById("cdDefaultFov")?.value || "10") || 10;
+      s.fovUm = Math.max(2, Math.min(100, Math.max(defFov, Math.ceil(meas.widthUm * 5))));
+    }
+  } else if (preferredDir) {
+    s.dir = preferredDir;
+  }
   renderCdSitesTable();
   renderCanvas();
 }
@@ -6579,14 +7234,17 @@ function addCdSiteFromMeasurement(idx) {
   else if (dx > dy * 2.0) dir = "H";
   else dir = "45°";
   const fov = Math.max(2, Math.min(50, Math.ceil(distUm * 6)));
-  addCdSite(cx, cy, dir, Number((distUm * 1000).toFixed(2)), "Main Dense", "From Meas");
+  const meas = measureCdAtPoint(cx, cy, dir === "45°" ? "" : dir);
+  addCdSite(cx, cy, dir, Number((distUm * 1000).toFixed(2)), "Main Dense", "From Meas", meas.found ? meas.tone : "Line");
   cdGuideSites[cdGuideSites.length - 1].fovUm = fov;
   openCdGuideModal();
 }
 
 function addManualCdSite() {
   const bb = getCdRefBBox();
-  addCdSite(0.5 * (bb[0] + bb[2]), 0.5 * (bb[1] + bb[3]), "H", 130.0, "Main Dense", "");
+  const px = 0.5 * (bb[0] + bb[2]), py = 0.5 * (bb[1] + bb[3]);
+  const meas = measureCdAtPoint(px, py);
+  addCdSite(px, py, meas.dir, meas.targetNm, "Main Dense", "", meas.tone);
 }
 
 function importCdSitesFromMarkers() {
@@ -6594,9 +7252,15 @@ function importCdSitesFromMarkers() {
     alert("변환할 마커가 없습니다. 먼저 캔버스에 마커를 찍어주세요.");
     return;
   }
+  const defFov = parseFloat(document.getElementById("cdDefaultFov")?.value || "10") || 10;
   for (const m of viewerMarkers) {
-    addCdSite(m.x, m.y, "H", 130.0, m.type === "xor" ? "Hotspot" : "Main Dense", m.label || "");
+    const meas = measureCdAtPoint(m.x, m.y);
+    addCdSite(m.x, m.y, meas.dir, meas.targetNm, m.type === "xor" ? "Hotspot" : "Main Dense", m.label || "", meas.tone);
+    if (meas.found && meas.widthUm > 0) {
+      cdGuideSites[cdGuideSites.length - 1].fovUm = Math.max(2, Math.min(100, Math.max(defFov, Math.ceil(meas.widthUm * 5))));
+    }
   }
+  renderCdSitesTable();
 }
 
 function autoSampleCdSites(count) {
@@ -6631,7 +7295,8 @@ function autoSampleCdSites(count) {
 
   cdGuideSites = [];
   for (const [px, py, note] of pts) {
-    addCdSite(px, py, "H", 130.0, "Main Dense", note);
+    const meas = measureCdAtPoint(px, py);
+    addCdSite(px, py, meas.dir, meas.targetNm, "Main Dense", note, meas.tone);
   }
 }
 
@@ -6674,10 +7339,10 @@ function renderCdSitesTable() {
     return `<tr>
       <td><b style="color:#34d399;font-family:monospace;">${s.id}</b></td>
       <td><select style="padding:2px;font-size:11px;" onchange="cdGuideSites[${i}].category=this.value">${catOpts}</select></td>
-      <td><input type="number" step="any" value="${s.x.toFixed(3)}" style="width:72px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].x=parseFloat(this.value)||0; renderCdSitesTable(); renderCanvas();" /></td>
-      <td><input type="number" step="any" value="${s.y.toFixed(3)}" style="width:72px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].y=parseFloat(this.value)||0; renderCdSitesTable(); renderCanvas();" /></td>
+      <td><input type="number" step="any" value="${s.x.toFixed(3)}" style="width:72px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].x=parseFloat(this.value)||0; remeasureCdSite(${i});" /></td>
+      <td><input type="number" step="any" value="${s.y.toFixed(3)}" style="width:72px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].y=parseFloat(this.value)||0; remeasureCdSite(${i});" /></td>
       <td style="font-family:monospace;font-size:10.5px;color:#7dd3fc;">(${out.xOut.toFixed(2)}, ${out.yOut.toFixed(2)})</td>
-      <td><select style="padding:2px;font-size:11px;" onchange="cdGuideSites[${i}].dir=this.value">
+      <td><select style="padding:2px;font-size:11px;" onchange="remeasureCdSite(${i}, this.value)">
         <option value="H" ${s.dir === "H" ? "selected" : ""}>H</option>
         <option value="V" ${s.dir === "V" ? "selected" : ""}>V</option>
         <option value="45°" ${s.dir === "45°" ? "selected" : ""}>45°</option>
@@ -6686,11 +7351,12 @@ function renderCdSitesTable() {
         <option value="Line" ${s.tone === "Line" ? "selected" : ""}>Line</option>
         <option value="Space" ${s.tone === "Space" ? "selected" : ""}>Space</option>
       </select></td>
-      <td><input type="number" step="any" value="${s.targetNm}" style="width:62px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].targetNm=parseFloat(this.value)||0; renderCdSitesTable();" /></td>
+      <td><input type="number" step="any" value="${s.targetNm}" style="width:68px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].targetNm=parseFloat(this.value)||0; renderCdSitesTable();" /></td>
       <td><input type="number" step="any" value="${s.tolNm}" style="width:44px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].tolNm=parseFloat(this.value)||0;" /></td>
       <td><input type="number" step="any" value="${s.fovUm}" style="width:46px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].fovUm=parseFloat(this.value)||10;" /></td>
       <td><input type="text" value="${esc(s.note)}" style="width:86px;padding:2px 4px;font-size:11px;" onchange="cdGuideSites[${i}].note=this.value" /></td>
       <td><div class="row" style="gap:3px;">
+        <button class="small" style="padding:1px 5px;font-size:10px;" onclick="remeasureCdSite(${i})" title="해당 좌표의 실제 도형 폭(CD) 자동 재측정">측정</button>
         <button class="small" style="padding:1px 5px;font-size:10px;" onclick="jumpToCdSite(${i})" title="도면 위치 보기">이동</button>
         <button class="danger small" style="padding:1px 5px;font-size:10px;" onclick="removeCdSite(${i})">×</button>
       </div></td>
@@ -7546,6 +8212,7 @@ function openLayerEditModal() {
   if (selB) selB.innerHTML = opts;
   if (selB && overlayLayers.length > 1) selB.value = "1";
   onLeTargetChange();
+  loadHostCpuInfo();
   document.getElementById("layerEditModal")?.classList.remove("hidden");
 }
 
@@ -7607,6 +8274,56 @@ async function runLayerOp(op) {
   if (!LA) return;
   const nl = document.getElementById("leNewLayer")?.value || String(LA.layer);
   const ndt = document.getElementById("leNewDt")?.value || String(LA.datatype);
+
+  if (op === "boolean") {
+    if (activeBoolJobId) return;
+    const idxB = parseInt(document.getElementById("leLayerB")?.value || "0", 10);
+    const LB = overlayLayers[idxB];
+    if (!LB) return;
+    const threads = document.getElementById("leBoolCpuThreads")?.value || "0";
+    const qs = new URLSearchParams({
+      id: String(LA.id),
+      b: String(LB.id),
+      bool_op: document.getElementById("leBoolOp")?.value || "union",
+      out_layer: nl,
+      out_dt: ndt,
+      threads,
+      dx: String(LA.shiftX || 0), dy: String(LA.shiftY || 0), sc: String(LA.scaleFactor || 1),
+      dx_b: String(LB.shiftX || 0), dy_b: String(LB.shiftY || 0), sc_b: String(LB.scaleFactor || 1)
+    });
+    const runBtn = document.getElementById("leBoolRunBtn");
+    if (runBtn) runBtn.disabled = true;
+    try {
+      const startResp = await fetch("/api/layer-op/boolean/start?" + qs.toString(), { method: "POST" });
+      const startData = await startResp.json();
+      if (!startResp.ok || !startData.job_id) {
+        alert("Boolean 연산 시작 오류: " + (startData.error || startResp.status));
+        return;
+      }
+      activeBoolJobId = startData.job_id;
+      const finalSt = await pollAsyncBoolJob(activeBoolJobId, {
+        box: document.getElementById("leBoolProgressBox"),
+        stage: document.getElementById("leBoolProgStage"),
+        time: document.getElementById("leBoolProgTime"),
+        pct: document.getElementById("leBoolProgPct"),
+        bar: document.getElementById("leBoolProgBar"),
+        logPre: document.getElementById("leBoolLogPre"),
+        cancelBtn: document.getElementById("leBoolCancelBtn")
+      });
+      if (finalSt.state === "cancelled") return;
+      if (finalSt.state !== "done" || !finalSt.result) {
+        alert("Boolean 연산 오류: " + (finalSt.error || "알 수 없는 오류"));
+        return;
+      }
+      if (finalSt.result.layers) appendOverlayLayers(finalSt.result.layers, false);
+      renderCanvas();
+    } finally {
+      activeBoolJobId = null;
+      if (runBtn) runBtn.disabled = false;
+    }
+    return;
+  }
+
   const qs = new URLSearchParams({
     op, a: String(LA.id), layer: nl, dt: ndt,
     dx_a: String(LA.shiftX || 0), dy_a: String(LA.shiftY || 0), sc_a: String(LA.scaleFactor || 1)
@@ -7618,13 +8335,6 @@ async function runLayerOp(op) {
     qs.set("y0", document.getElementById("leClipY0")?.value || "0");
     qs.set("x1", document.getElementById("leClipX1")?.value || "10");
     qs.set("y1", document.getElementById("leClipY1")?.value || "10");
-  } else if (op === "boolean") {
-    const idxB = parseInt(document.getElementById("leLayerB")?.value || "0", 10);
-    const LB = overlayLayers[idxB];
-    if (!LB) return;
-    qs.set("b", String(LB.id));
-    qs.set("bool_op", document.getElementById("leBoolOp")?.value || "union");
-    qs.set("dx_b", String(LB.shiftX || 0)); qs.set("dy_b", String(LB.shiftY || 0)); qs.set("sc_b", String(LB.scaleFactor || 1));
   }
   const resp = await fetch("/api/edit/layer-op?" + qs.toString(), { method: "POST" });
   const data = await resp.json();
@@ -8563,7 +9273,16 @@ function initSplitter() {
   });
 }
 
+function syncStickyMenuOffset() {
+  const hdr = document.querySelector("header");
+  if (hdr) {
+    document.documentElement.style.setProperty("--header-h", `${Math.ceil(hdr.getBoundingClientRect().height)}px`);
+  }
+}
+window.addEventListener("resize", syncStickyMenuOffset);
+
 (async function init() {
+  syncStickyMenuOffset();
   renderJobs();
   initPanelDragDrop();
   initSplitter();
@@ -8571,6 +9290,7 @@ function initSplitter() {
   await loadUserPrefsFromServer();
   await loadPgProjectFromServer();
   setLang(currentLang, true);
+  syncStickyMenuOffset();
   try {
     const resp = await fetch("/api/initial-state");
     const st = await resp.json();

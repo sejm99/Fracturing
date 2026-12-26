@@ -24,8 +24,11 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iomanip>
 #include <iostream>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -1150,6 +1153,152 @@ int GuiServer::run(const GuiServerOptions& opts) {
     std::unordered_map<std::string, GdsLibrary> session_gds_libs;
     std::vector<GdsCellDef> session_custom_cells;
     std::vector<GdsSRefPlacement> session_custom_srefs;
+
+    struct AsyncBoolJob {
+        std::string id;
+        std::string kind; // "xor" or "boolean"
+        std::atomic<bool> cancel_flag{false};
+        std::mutex mtx;
+        std::string state = "running"; // "running", "done", "cancelled", "error"
+        double percent = 0.0;
+        size_t done_strips = 0;
+        size_t total_strips = 0;
+        size_t output_polygons = 0;
+        unsigned int threads_used = 1;
+        std::string stage = "init";
+        std::string error_msg;
+        std::vector<std::string> logs;
+        std::chrono::steady_clock::time_point start_time = std::chrono::steady_clock::now();
+        double elapsed_ms = 0.0;
+
+        bool committed = false;
+        std::string committed_result_json;
+
+        bool xor_split = false;
+        int16_t out_layer = 999;
+        int16_t out_dt = 0;
+        std::string name_a;
+        std::string name_b;
+        std::string orig_file;
+        std::string bool_op_str;
+        XorSplitResult xor_res;
+        BooleanResult bool_res;
+
+        std::thread worker;
+    };
+    std::unordered_map<std::string, std::shared_ptr<AsyncBoolJob>> async_jobs;
+    uint64_t next_job_seq = 1;
+    struct AsyncJobsGuard {
+        std::unordered_map<std::string, std::shared_ptr<AsyncBoolJob>>& jobs;
+        ~AsyncJobsGuard() {
+            for (auto& kv : jobs) {
+                if (kv.second) {
+                    kv.second->cancel_flag.store(true, std::memory_order_relaxed);
+                    if (kv.second->worker.joinable()) kv.second->worker.join();
+                }
+            }
+        }
+    } async_jobs_guard{async_jobs};
+
+    auto format_job_log_line = [](const std::chrono::steady_clock::time_point& t0, const std::string& msg) {
+        const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        const int mins = static_cast<int>(sec) / 60;
+        const double rem = sec - mins * 60;
+        std::ostringstream oss;
+        oss << "[" << std::setw(2) << std::setfill('0') << mins << ":"
+            << std::fixed << std::setprecision(2) << std::setw(5) << std::setfill('0') << rem << "] " << msg;
+        return oss.str();
+    };
+
+    auto commit_xor_to_session = [&](XorSplitResult& xres,
+                                     const std::string& name_a,
+                                     const std::string& name_b,
+                                     int16_t out_layer,
+                                     int16_t out_dt,
+                                     bool split) -> std::string {
+        auto& res_a_only = xres.a_only;
+        auto& res_b_only = xres.b_only;
+        std::vector<size_t> created_ids;
+        auto push_xor_layer = [&](const std::string& lname, int16_t lnum, int16_t ldt, std::vector<Polygon>&& polys) {
+            SessionLayer sl;
+            sl.id = session_layers.size();
+            sl.name = lname;
+            sl.source_file = "XOR_RESULT";
+            sl.source_format = "xor";
+            sl.layer = lnum;
+            sl.datatype = ldt;
+            sl.address_unit_um = 0.001;
+            sl.shape_kinds.assign(polys.size(), 3);
+            sl.polygons_um = std::move(polys);
+            session_layers.push_back(std::move(sl));
+            created_ids.push_back(session_layers.back().id);
+        };
+
+        struct DiffMark { double x; double y; double min_x; double min_y; double max_x; double max_y; std::string kind; };
+        std::vector<DiffMark> marks;
+        auto add_marks = [&](const std::vector<Polygon>& ps, const std::string& kind) {
+            for (const auto& p : ps) {
+                if (marks.size() >= 100) break;
+                auto bb = p.bbox();
+                marks.push_back({0.5 * (bb.min_x + bb.max_x), 0.5 * (bb.min_y + bb.max_y),
+                                 bb.min_x, bb.min_y, bb.max_x, bb.max_y, kind});
+            }
+        };
+        add_marks(res_a_only.polygons, "A-only");
+        add_marks(res_b_only.polygons, "B-only");
+
+        const size_t a_cnt = res_a_only.polygons.size();
+        const size_t b_cnt = res_b_only.polygons.size();
+        const double a_area = res_a_only.total_area_um2;
+        const double b_area = res_b_only.total_area_um2;
+
+        if (split) {
+            if (!res_a_only.polygons.empty()) {
+                push_xor_layer("XOR A-only (" + name_a + ")", out_layer, out_dt, std::move(res_a_only.polygons));
+            }
+            if (!res_b_only.polygons.empty()) {
+                push_xor_layer("XOR B-only (" + name_b + ")", static_cast<int16_t>(out_layer + 1), out_dt, std::move(res_b_only.polygons));
+            }
+        } else {
+            std::vector<Polygon> combined;
+            combined.reserve(a_cnt + b_cnt);
+            for (auto& p : res_a_only.polygons) combined.push_back(std::move(p));
+            for (auto& p : res_b_only.polygons) combined.push_back(std::move(p));
+            if (!combined.empty()) {
+                push_xor_layer("XOR (" + name_a + " ^ " + name_b + ")", out_layer, out_dt, std::move(combined));
+            }
+        }
+
+        std::vector<SessionLayer*> ptrs;
+        for (size_t cid : created_ids) ptrs.push_back(&session_layers[cid]);
+
+        std::ostringstream oss;
+        oss << "{"
+            << "\"a_only_count\":" << a_cnt << ","
+            << "\"a_only_area_um2\":" << a_area << ","
+            << "\"b_only_count\":" << b_cnt << ","
+            << "\"b_only_area_um2\":" << b_area << ","
+            << "\"total_diff_count\":" << (a_cnt + b_cnt) << ","
+            << "\"total_diff_area_um2\":" << (a_area + b_area) << ","
+            << "\"threads_used\":" << xres.threads_used << ","
+            << "\"elapsed_ms\":" << xres.elapsed_ms << ","
+            << "\"created_ids\":[";
+        for (size_t i = 0; i < created_ids.size(); ++i) {
+            if (i) oss << ",";
+            oss << created_ids[i];
+        }
+        oss << "],\"markers\":[";
+        for (size_t i = 0; i < marks.size(); ++i) {
+            if (i) oss << ",";
+            oss << "{\"x\":" << marks[i].x << ",\"y\":" << marks[i].y
+                << ",\"bbox\":[" << marks[i].min_x << "," << marks[i].min_y << ","
+                << marks[i].max_x << "," << marks[i].max_y << "]"
+                << ",\"kind\":\"" << json_escape(marks[i].kind) << "\"}";
+        }
+        oss << "],\"overlay\":" << session_layers_to_json(ptrs) << "}";
+        return oss.str();
+    };
+
     std::string url = "http://127.0.0.1:" + std::to_string(bound_port);
 
     std::string app_mode_str = "all";
@@ -1532,6 +1681,331 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     send_response(client, 200, "OK", "application/octet-stream", bytes,
                                   "Content-Disposition: attachment; filename=\"" + out_name + "\"\r\n");
                 }
+            } else if (req.method == "GET" && req.path == "/api/system-info") {
+                const auto cpu = BooleanEngine::detect_cpu_info();
+#ifdef __linux__
+                const char* plat = "linux";
+#elif defined(_WIN32)
+                const char* plat = "windows";
+#elif defined(__APPLE__)
+                const char* plat = "macos";
+#else
+                const char* plat = "unix";
+#endif
+                std::ostringstream oss;
+                oss << "{\"logical_cores\":" << cpu.logical_cores
+                    << ",\"available_cores\":" << cpu.available_cores
+                    << ",\"recommended_cores\":" << cpu.recommended_cores
+                    << ",\"platform\":\"" << plat << "\"}";
+                send_response(client, 200, "OK", "application/json", oss.str());
+            } else if (req.method == "GET" && req.path == "/api/jobs/status") {
+                auto qp = [&](const std::string& k) { return get_query_param(req.query, k); };
+                std::string jid = qp("id");
+                auto it = async_jobs.find(jid);
+                if (it == async_jobs.end() || !it->second) {
+                    send_response(client, 404, "Not Found", "application/json", "{\"error\":\"Job not found\"}");
+                } else {
+                    auto job = it->second;
+                    size_t log_from = qp("log_from").empty() ? 0 : static_cast<size_t>(std::stoull(qp("log_from")));
+                    std::string state_copy, stage_copy, err_copy, result_json;
+                    double pct = 0.0, elapsed_ms = 0.0;
+                    size_t done_s = 0, total_s = 0, out_polys = 0, log_total = 0;
+                    unsigned int t_used = 1;
+                    std::vector<std::string> new_logs;
+                    bool need_commit = false;
+                    {
+                        std::lock_guard<std::mutex> lk(job->mtx);
+                        state_copy = job->state;
+                        stage_copy = job->stage;
+                        err_copy = job->error_msg;
+                        pct = job->percent;
+                        done_s = job->done_strips;
+                        total_s = job->total_strips;
+                        out_polys = job->output_polygons;
+                        t_used = job->threads_used;
+                        elapsed_ms = (job->state == "running")
+                            ? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - job->start_time).count()
+                            : job->elapsed_ms;
+                        log_total = job->logs.size();
+                        for (size_t i = log_from; i < job->logs.size(); ++i) {
+                            new_logs.push_back(job->logs[i]);
+                        }
+                        if (job->state == "done" && !job->committed) {
+                            need_commit = true;
+                        } else if (job->committed) {
+                            result_json = job->committed_result_json;
+                        }
+                    }
+
+                    // Commit finished worker results to session_layers safely on the main HTTP thread
+                    if (need_commit) {
+                        if (job->worker.joinable()) job->worker.join();
+                        std::string built;
+                        if (job->kind == "xor") {
+                            built = commit_xor_to_session(job->xor_res, job->name_a, job->name_b,
+                                                          job->out_layer, job->out_dt, job->xor_split);
+                        } else if (job->kind == "boolean") {
+                            SessionLayer sl;
+                            sl.id = session_layers.size();
+                            sl.name = "BOOL_" + job->bool_op_str + " (L" + std::to_string(job->out_layer) + ":" + std::to_string(job->out_dt) + ")";
+                            sl.source_file = job->orig_file.empty() ? "EDITED_DB" : job->orig_file;
+                            sl.source_format = "gds";
+                            sl.layer = job->out_layer;
+                            sl.datatype = job->out_dt;
+                            sl.address_unit_um = 0.001;
+                            sl.shape_kinds.assign(job->bool_res.polygons.size(), 3);
+                            sl.polygons_um = std::move(job->bool_res.polygons);
+                            session_layers.push_back(std::move(sl));
+                            std::vector<SessionLayer*> ptrs = {&session_layers.back()};
+                            built = session_layers_to_json(ptrs);
+                        }
+                        std::lock_guard<std::mutex> lk(job->mtx);
+                        job->committed = true;
+                        job->committed_result_json = built;
+                        result_json = built;
+                    } else if ((state_copy == "cancelled" || state_copy == "error") && job->worker.joinable()) {
+                        job->worker.join();
+                    }
+
+                    std::ostringstream oss;
+                    oss << "{\"job_id\":\"" << json_escape(job->id) << "\""
+                        << ",\"kind\":\"" << json_escape(job->kind) << "\""
+                        << ",\"state\":\"" << json_escape(state_copy) << "\""
+                        << ",\"stage\":\"" << json_escape(stage_copy) << "\""
+                        << ",\"percent\":" << pct
+                        << ",\"done_strips\":" << done_s
+                        << ",\"total_strips\":" << total_s
+                        << ",\"output_polygons\":" << out_polys
+                        << ",\"threads_used\":" << t_used
+                        << ",\"elapsed_ms\":" << elapsed_ms
+                        << ",\"error\":\"" << json_escape(err_copy) << "\""
+                        << ",\"log_total\":" << log_total
+                        << ",\"logs\":[";
+                    for (size_t i = 0; i < new_logs.size(); ++i) {
+                        if (i) oss << ",";
+                        oss << "\"" << json_escape(new_logs[i]) << "\"";
+                    }
+                    oss << "]";
+                    if (!result_json.empty()) {
+                        oss << ",\"result\":" << result_json;
+                    }
+                    oss << "}";
+                    send_response(client, 200, "OK", "application/json", oss.str());
+                }
+            } else if (req.method == "POST" && req.path == "/api/jobs/cancel") {
+                std::string jid = get_query_param(req.query, "id");
+                auto it = async_jobs.find(jid);
+                if (it == async_jobs.end() || !it->second) {
+                    send_response(client, 404, "Not Found", "application/json", "{\"error\":\"Job not found\"}");
+                } else {
+                    it->second->cancel_flag.store(true, std::memory_order_relaxed);
+                    {
+                        std::lock_guard<std::mutex> lk(it->second->mtx);
+                        it->second->logs.push_back(format_job_log_line(it->second->start_time, "취소 요청 수신 — 현재 스트립 완료 후 중단합니다..."));
+                    }
+                    send_response(client, 200, "OK", "application/json", "{\"ok\":true}");
+                }
+            } else if (req.method == "POST" && req.path == "/api/xor-layers/start") {
+                auto qp = [&](const std::string& k) { return get_query_param(req.query, k); };
+                if (qp("a").empty() || qp("b").empty()) {
+                    throw std::runtime_error("Missing layer IDs (a, b) for geometric XOR.");
+                }
+                size_t id_a = static_cast<size_t>(std::stoull(qp("a")));
+                size_t id_b = static_cast<size_t>(std::stoull(qp("b")));
+                if (id_a >= session_layers.size() || id_b >= session_layers.size()) {
+                    throw std::runtime_error("Invalid layer ID for geometric XOR.");
+                }
+                int16_t out_layer = qp("layer").empty() ? static_cast<int16_t>(999) : static_cast<int16_t>(std::stoi(qp("layer")));
+                int16_t out_dt = qp("dt").empty() ? static_cast<int16_t>(0) : static_cast<int16_t>(std::stoi(qp("dt")));
+                bool split = (qp("split") == "1" || qp("split") == "true");
+                unsigned int req_threads = qp("threads").empty() ? 0u : static_cast<unsigned int>(std::max(0, std::stoi(qp("threads"))));
+                double dx_a = qp("dx_a").empty() ? 0.0 : std::stod(qp("dx_a"));
+                double dy_a = qp("dy_a").empty() ? 0.0 : std::stod(qp("dy_a"));
+                double sc_a = qp("sc_a").empty() ? 1.0 : std::stod(qp("sc_a"));
+                double dx_b = qp("dx_b").empty() ? 0.0 : std::stod(qp("dx_b"));
+                double dy_b = qp("dy_b").empty() ? 0.0 : std::stod(qp("dy_b"));
+                double sc_b = qp("sc_b").empty() ? 1.0 : std::stod(qp("sc_b"));
+
+                auto xform_polys = [](const std::vector<Polygon>& src, double dx, double dy, double sc) {
+                    std::vector<Polygon> out = src;
+                    if (sc != 1.0 || dx != 0.0 || dy != 0.0) {
+                        for (auto& p : out) {
+                            for (auto& v : p.vertices) {
+                                v.x = v.x * sc + dx;
+                                v.y = v.y * sc + dy;
+                            }
+                        }
+                    }
+                    return out;
+                };
+
+                auto job = std::make_shared<AsyncBoolJob>();
+                job->id = "xor_" + std::to_string(next_job_seq++);
+                job->kind = "xor";
+                job->xor_split = split;
+                job->out_layer = out_layer;
+                job->out_dt = out_dt;
+                job->name_a = session_layers[id_a].name;
+                job->name_b = session_layers[id_b].name;
+                job->start_time = std::chrono::steady_clock::now();
+
+                auto pa = std::make_shared<std::vector<Polygon>>(xform_polys(session_layers[id_a].polygons_um, dx_a, dy_a, sc_a));
+                auto pb = std::make_shared<std::vector<Polygon>>(xform_polys(session_layers[id_b].polygons_um, dx_b, dy_b, sc_b));
+                const auto cpu = BooleanEngine::detect_cpu_info();
+                const unsigned int used_t = req_threads == 0 ? cpu.recommended_cores : std::clamp(req_threads, 1u, std::max(1u, cpu.available_cores));
+                job->threads_used = used_t;
+                job->logs.push_back(format_job_log_line(job->start_time,
+                    "XOR 작업 시작: [" + job->name_a + "] (" + std::to_string(pa->size()) + "도형) ⊕ [" +
+                    job->name_b + "] (" + std::to_string(pb->size()) + "도형) · 요청 CPU " +
+                    std::to_string(used_t) + "/" + std::to_string(cpu.available_cores)));
+
+                async_jobs[job->id] = job;
+                job->worker = std::thread([job, pa, pb, out_layer, out_dt, split, used_t, format_job_log_line]() {
+                    try {
+                        BooleanOptions bopts;
+                        bopts.num_threads = used_t;
+                        bopts.cancel_flag = &job->cancel_flag;
+                        bopts.on_progress = [job, format_job_log_line](const BooleanProgress& pr) {
+                            std::lock_guard<std::mutex> lk(job->mtx);
+                            job->percent = pr.percent;
+                            job->done_strips = pr.done_strips;
+                            job->total_strips = pr.total_strips;
+                            job->output_polygons = pr.output_polygons;
+                            job->stage = pr.stage;
+                            if (!pr.message.empty()) {
+                                job->logs.push_back(format_job_log_line(job->start_time, pr.message));
+                            }
+                        };
+                        auto res = BooleanEngine::compute_xor_split(
+                            *pa, *pb, out_layer,
+                            split ? static_cast<int16_t>(out_layer + 1) : out_layer,
+                            out_dt, bopts);
+                        std::lock_guard<std::mutex> lk(job->mtx);
+                        job->elapsed_ms = res.elapsed_ms;
+                        job->threads_used = res.threads_used;
+                        if (res.cancelled) {
+                            job->state = "cancelled";
+                            job->stage = "cancelled";
+                        } else {
+                            job->xor_res = std::move(res);
+                            job->percent = 100.0;
+                            job->state = "done";
+                            job->stage = "done";
+                        }
+                    } catch (const std::exception& ex) {
+                        std::lock_guard<std::mutex> lk(job->mtx);
+                        job->state = "error";
+                        job->stage = "error";
+                        job->error_msg = ex.what();
+                        job->elapsed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - job->start_time).count();
+                        job->logs.push_back(format_job_log_line(job->start_time, std::string("오류: ") + ex.what()));
+                    }
+                });
+
+                send_response(client, 200, "OK", "application/json",
+                              "{\"job_id\":\"" + json_escape(job->id) + "\",\"threads\":" + std::to_string(used_t) + "}");
+            } else if (req.method == "POST" && req.path == "/api/layer-op/boolean/start") {
+                auto qp = [&](const std::string& k) { return get_query_param(req.query, k); };
+                if (qp("id").empty() || qp("b").empty()) {
+                    throw std::runtime_error("Missing layer IDs (id, b) for boolean operation.");
+                }
+                size_t id_a = static_cast<size_t>(std::stoull(qp("id")));
+                size_t id_b = static_cast<size_t>(std::stoull(qp("b")));
+                if (id_a >= session_layers.size() || id_b >= session_layers.size()) {
+                    throw std::runtime_error("Invalid layer ID for boolean operation.");
+                }
+                int16_t out_l = qp("out_layer").empty() ? session_layers[id_a].layer : static_cast<int16_t>(std::stoi(qp("out_layer")));
+                int16_t out_dt = qp("out_dt").empty() ? session_layers[id_a].datatype : static_cast<int16_t>(std::stoi(qp("out_dt")));
+                unsigned int req_threads = qp("threads").empty() ? 0u : static_cast<unsigned int>(std::max(0, std::stoi(qp("threads"))));
+                double dx_a = qp("dx").empty() ? 0.0 : std::stod(qp("dx"));
+                double dy_a = qp("dy").empty() ? 0.0 : std::stod(qp("dy"));
+                double sc_a = qp("sc").empty() ? 1.0 : std::stod(qp("sc"));
+                double dx_b = qp("dx_b").empty() ? 0.0 : std::stod(qp("dx_b"));
+                double dy_b = qp("dy_b").empty() ? 0.0 : std::stod(qp("dy_b"));
+                double sc_b = qp("sc_b").empty() ? 1.0 : std::stod(qp("sc_b"));
+                std::string bop_s = qp("bool_op");
+                BoolOp bop = BoolOp::Union;
+                if (bop_s == "diff" || bop_s == "a-b") bop = BoolOp::AMinusB;
+                else if (bop_s == "b-a") bop = BoolOp::BMinusA;
+                else if (bop_s == "intersect") bop = BoolOp::Intersect;
+                else if (bop_s == "xor") bop = BoolOp::Xor;
+
+                auto xform_polys = [](const std::vector<Polygon>& src, double dx, double dy, double sc) {
+                    std::vector<Polygon> out = src;
+                    if (sc != 1.0 || dx != 0.0 || dy != 0.0) {
+                        for (auto& p : out) {
+                            for (auto& v : p.vertices) {
+                                v.x = v.x * sc + dx;
+                                v.y = v.y * sc + dy;
+                            }
+                        }
+                    }
+                    return out;
+                };
+
+                auto job = std::make_shared<AsyncBoolJob>();
+                job->id = "bool_" + std::to_string(next_job_seq++);
+                job->kind = "boolean";
+                job->out_layer = out_l;
+                job->out_dt = out_dt;
+                job->orig_file = session_layers[id_a].source_file;
+                job->bool_op_str = bop_s.empty() ? "union" : bop_s;
+                job->name_a = session_layers[id_a].name;
+                job->name_b = session_layers[id_b].name;
+                job->start_time = std::chrono::steady_clock::now();
+
+                auto pa = std::make_shared<std::vector<Polygon>>(xform_polys(session_layers[id_a].polygons_um, dx_a, dy_a, sc_a));
+                auto pb = std::make_shared<std::vector<Polygon>>(xform_polys(session_layers[id_b].polygons_um, dx_b, dy_b, sc_b));
+                const auto cpu = BooleanEngine::detect_cpu_info();
+                const unsigned int used_t = req_threads == 0 ? cpu.recommended_cores : std::clamp(req_threads, 1u, std::max(1u, cpu.available_cores));
+                job->threads_used = used_t;
+                job->logs.push_back(format_job_log_line(job->start_time,
+                    "Boolean(" + job->bool_op_str + ") 시작: [" + job->name_a + "] (" + std::to_string(pa->size()) +
+                    "도형) vs [" + job->name_b + "] (" + std::to_string(pb->size()) + "도형) · 요청 CPU " +
+                    std::to_string(used_t) + "/" + std::to_string(cpu.available_cores)));
+
+                async_jobs[job->id] = job;
+                job->worker = std::thread([job, pa, pb, bop, out_l, out_dt, used_t, format_job_log_line]() {
+                    try {
+                        BooleanOptions bopts;
+                        bopts.num_threads = used_t;
+                        bopts.cancel_flag = &job->cancel_flag;
+                        bopts.on_progress = [job, format_job_log_line](const BooleanProgress& pr) {
+                            std::lock_guard<std::mutex> lk(job->mtx);
+                            job->percent = pr.percent;
+                            job->done_strips = pr.done_strips;
+                            job->total_strips = pr.total_strips;
+                            job->output_polygons = pr.output_polygons;
+                            job->stage = pr.stage;
+                            if (!pr.message.empty()) {
+                                job->logs.push_back(format_job_log_line(job->start_time, pr.message));
+                            }
+                        };
+                        auto res = BooleanEngine::compute(*pa, *pb, bop, out_l, out_dt, bopts);
+                        std::lock_guard<std::mutex> lk(job->mtx);
+                        job->elapsed_ms = res.elapsed_ms;
+                        job->threads_used = res.threads_used;
+                        if (res.cancelled) {
+                            job->state = "cancelled";
+                            job->stage = "cancelled";
+                        } else {
+                            job->bool_res = std::move(res);
+                            job->percent = 100.0;
+                            job->state = "done";
+                            job->stage = "done";
+                        }
+                    } catch (const std::exception& ex) {
+                        std::lock_guard<std::mutex> lk(job->mtx);
+                        job->state = "error";
+                        job->stage = "error";
+                        job->error_msg = ex.what();
+                        job->elapsed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - job->start_time).count();
+                        job->logs.push_back(format_job_log_line(job->start_time, std::string("오류: ") + ex.what()));
+                    }
+                });
+
+                send_response(client, 200, "OK", "application/json",
+                              "{\"job_id\":\"" + json_escape(job->id) + "\",\"threads\":" + std::to_string(used_t) + "}");
             } else if (req.method == "POST" && req.path == "/api/xor-layers") {
                 auto qp = [&](const std::string& k) { return get_query_param(req.query, k); };
                 if (qp("a").empty() || qp("b").empty()) {
@@ -1545,6 +2019,7 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 int16_t out_layer = qp("layer").empty() ? static_cast<int16_t>(999) : static_cast<int16_t>(std::stoi(qp("layer")));
                 int16_t out_dt = qp("dt").empty() ? static_cast<int16_t>(0) : static_cast<int16_t>(std::stoi(qp("dt")));
                 bool split = (qp("split") == "1" || qp("split") == "true");
+                unsigned int req_threads = qp("threads").empty() ? 0u : static_cast<unsigned int>(std::max(0, std::stoi(qp("threads"))));
                 double dx_a = qp("dx_a").empty() ? 0.0 : std::stod(qp("dx_a"));
                 double dy_a = qp("dy_a").empty() ? 0.0 : std::stod(qp("dy_a"));
                 double sc_a = qp("sc_a").empty() ? 1.0 : std::stod(qp("sc_a"));
@@ -1570,89 +2045,14 @@ int GuiServer::run(const GuiServerOptions& opts) {
                 auto pa = xform_polys(session_layers[id_a].polygons_um, dx_a, dy_a, sc_a);
                 auto pb = xform_polys(session_layers[id_b].polygons_um, dx_b, dy_b, sc_b);
 
-                auto res_a_only = BooleanEngine::compute(pa, pb, BoolOp::AMinusB, out_layer, out_dt);
-                auto res_b_only = BooleanEngine::compute(pa, pb, BoolOp::BMinusA,
-                                                         split ? static_cast<int16_t>(out_layer + 1) : out_layer,
-                                                         out_dt);
-
-                std::vector<size_t> created_ids;
-                auto push_xor_layer = [&](const std::string& lname, int16_t lnum, int16_t ldt, std::vector<Polygon>&& polys) {
-                    SessionLayer sl;
-                    sl.id = session_layers.size();
-                    sl.name = lname;
-                    sl.source_file = "XOR_RESULT";
-                    sl.source_format = "xor";
-                    sl.layer = lnum;
-                    sl.datatype = ldt;
-                    sl.address_unit_um = 0.001;
-                    sl.shape_kinds.assign(polys.size(), 3);
-                    sl.polygons_um = std::move(polys);
-                    session_layers.push_back(std::move(sl));
-                    created_ids.push_back(session_layers.back().id);
-                };
-
-                // Collect up to 100 exact diff polygon centroids + bboxes as markers
-                struct DiffMark { double x; double y; double min_x; double min_y; double max_x; double max_y; std::string kind; };
-                std::vector<DiffMark> marks;
-                auto add_marks = [&](const std::vector<Polygon>& ps, const std::string& kind) {
-                    for (const auto& p : ps) {
-                        if (marks.size() >= 100) break;
-                        auto bb = p.bbox();
-                        marks.push_back({0.5 * (bb.min_x + bb.max_x), 0.5 * (bb.min_y + bb.max_y),
-                                         bb.min_x, bb.min_y, bb.max_x, bb.max_y, kind});
-                    }
-                };
-                add_marks(res_a_only.polygons, "A-only");
-                add_marks(res_b_only.polygons, "B-only");
-
-                const size_t a_cnt = res_a_only.polygons.size();
-                const size_t b_cnt = res_b_only.polygons.size();
-                const double a_area = res_a_only.total_area_um2;
-                const double b_area = res_b_only.total_area_um2;
-
-                if (split) {
-                    if (!res_a_only.polygons.empty()) {
-                        push_xor_layer("XOR A-only (" + name_a + ")", out_layer, out_dt, std::move(res_a_only.polygons));
-                    }
-                    if (!res_b_only.polygons.empty()) {
-                        push_xor_layer("XOR B-only (" + name_b + ")", static_cast<int16_t>(out_layer + 1), out_dt, std::move(res_b_only.polygons));
-                    }
-                } else {
-                    std::vector<Polygon> combined;
-                    combined.reserve(a_cnt + b_cnt);
-                    for (auto& p : res_a_only.polygons) combined.push_back(std::move(p));
-                    for (auto& p : res_b_only.polygons) combined.push_back(std::move(p));
-                    if (!combined.empty()) {
-                        push_xor_layer("XOR (" + name_a + " ^ " + name_b + ")", out_layer, out_dt, std::move(combined));
-                    }
-                }
-
-                std::vector<SessionLayer*> ptrs;
-                for (size_t cid : created_ids) ptrs.push_back(&session_layers[cid]);
-
-                std::ostringstream oss;
-                oss << "{"
-                    << "\"a_only_count\":" << a_cnt << ","
-                    << "\"a_only_area_um2\":" << a_area << ","
-                    << "\"b_only_count\":" << b_cnt << ","
-                    << "\"b_only_area_um2\":" << b_area << ","
-                    << "\"total_diff_count\":" << (a_cnt + b_cnt) << ","
-                    << "\"total_diff_area_um2\":" << (a_area + b_area) << ","
-                    << "\"created_ids\":[";
-                for (size_t i = 0; i < created_ids.size(); ++i) {
-                    if (i) oss << ",";
-                    oss << created_ids[i];
-                }
-                oss << "],\"markers\":[";
-                for (size_t i = 0; i < marks.size(); ++i) {
-                    if (i) oss << ",";
-                    oss << "{\"x\":" << marks[i].x << ",\"y\":" << marks[i].y
-                        << ",\"bbox\":[" << marks[i].min_x << "," << marks[i].min_y << ","
-                        << marks[i].max_x << "," << marks[i].max_y << "]"
-                        << ",\"kind\":\"" << json_escape(marks[i].kind) << "\"}";
-                }
-                oss << "],\"overlay\":" << session_layers_to_json(ptrs) << "}";
-                send_response(client, 200, "OK", "application/json", oss.str());
+                BooleanOptions bopts;
+                bopts.num_threads = req_threads;
+                auto xres = BooleanEngine::compute_xor_split(
+                    pa, pb, out_layer,
+                    split ? static_cast<int16_t>(out_layer + 1) : out_layer,
+                    out_dt, bopts);
+                send_response(client, 200, "OK", "application/json",
+                              commit_xor_to_session(xres, name_a, name_b, out_layer, out_dt, split));
             } else if (req.method == "POST" && req.path == "/api/edit/sync-layer") {
                 auto qp = [&](const std::string& k) { return get_query_param(req.query, k); };
                 std::string id_s = qp("id");

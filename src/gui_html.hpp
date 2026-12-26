@@ -583,6 +583,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
               <span class="muted">레이어</span>
               <select id="editActiveLayer" style="padding:2px 5px;font-size:11px;max-width:165px;"></select>
             </label>
+            <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="addNewLayerQuick()" title="새 Layer:DT 정의 및 추가 (셀 내부에서도 가능)">+ 새 레이어</button>
             <label style="display:flex;align-items:center;gap:4px;font-size:11px;">
               <span class="muted">그리드</span>
               <select id="editGridUm" style="padding:2px 5px;font-size:11px;">
@@ -602,9 +603,10 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <button class="small" style="padding:2px 6px;font-size:10.5px;" onclick="flipSelectedShape('y')" title="상하 반전">↕</button>
             <button class="danger small" style="padding:2px 6px;font-size:10.5px;" onclick="deleteSelectedShape()" title="선택 도형 삭제 (Delete)">삭제</button>
             <button class="success small" style="padding:2px 7px;font-size:10.5px;" onclick="openAddCellModal()" title="새 Cell 생성 및 Top 아래 배치 (SREF/배열)">+ 새 Cell</button>
-            <button class="primary small" style="padding:2px 7px;font-size:10.5px;" onclick="openLayerEditModal()" title="Remap · Bias · Tone 반전 · Clip/Crop · Boolean">⚙ 일괄연산</button>
+            <button class="primary small" style="padding:2px 7px;font-size:10.5px;" onclick="openF3PropsModal()" title="도형/레이어/셀 속성 수정 &amp; 좌표로 폴리곤 그리기 (단축키 F3)">속성 [F3]</button>
+            <button class="small" style="padding:2px 7px;font-size:10.5px;" onclick="openLayerEditModal()" title="Remap · Bias · Tone 반전 · Clip/Crop · Boolean">⚙ 일괄연산</button>
           </div>
-          <span class="muted" style="font-size:10.5px;">도형 드래그=이동 · 꼭짓점(□)=수정 · 변(◇)=스트레치 · 사각형[B]=드래그 그리기</span>
+          <span class="muted" style="font-size:10.5px;">도형 드래그=이동 · 꼭짓점(□)=수정 · 변(◇)=스트레치 · F3=속성/좌표 그리기</span>
         </div>
         <!-- Cell Descend Breadcrumb Banner (shown when viewing inside a subcell) -->
         <div id="cellViewBanner" class="viewer-toolbar hidden" style="background:rgba(30,58,138,0.45);border-top:1px solid #38bdf8;padding:4px 10px;justify-content:space-between;">
@@ -613,6 +615,7 @@ inline constexpr const char* kGuiIndexHtml = R"HTML(<!DOCTYPE html>
             <span id="cellViewBreadcrumb" style="font-family:monospace;font-size:11.5px;color:#f8fafc;">TOP</span>
           </div>
           <div class="row" style="gap:5px;">
+            <button id="btnSaveCellEdits" class="success small" style="padding:2px 8px;font-size:10.5px;" onclick="saveDescendedCellEdits()" title="이 셀 내부의 변경사항을 원본 셀 정의 및 Top 모든 인스턴스에 반영">💾 셀 변경 적용</button>
             <button class="small" style="padding:2px 7px;font-size:10.5px;" onclick="locateCurrentCellInTop()">📍 Top에서 위치 보기</button>
             <button class="small" style="padding:2px 7px;font-size:10.5px;" onclick="ascendFromCell()">⬆ 상위 셀</button>
             <button class="primary small" style="padding:2px 7px;font-size:10.5px;" onclick="returnToTopCell()">🏠 Top 복귀</button>
@@ -1853,6 +1856,130 @@ gds2mebes --density design.gds --density-out density_100um.txt --window 100</pre
       <div class="row" style="justify-content:flex-end;gap:6px;margin-top:4px;">
         <button onclick="closeAddCellModal()">취소</button>
         <button class="success" onclick="executeAddCell()">Cell 생성 및 배치</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- F3 Properties & Coordinate Polygon Draw Modal -->
+<div id="f3PropsModal" class="modal-bg hidden" onclick="if(event.target===this) closeF3PropsModal()">
+  <div class="modal" style="max-width:600px;max-height:88vh;overflow-y:auto;">
+    <div class="card-title">
+      <span>⚙ 속성 편집 &amp; 좌표 그리기 [F3]</span>
+      <button class="small" onclick="closeF3PropsModal()">닫기</button>
+    </div>
+    <div class="row" style="gap:5px;margin-bottom:10px;border-bottom:1px solid var(--border);padding-bottom:7px;">
+      <button id="f3BtnTabShape" class="small primary" onclick="switchF3Tab('shape')">선택 도형 속성</button>
+      <button id="f3BtnTabLayer" class="small" onclick="switchF3Tab('layer')">레이어 / 셀 속성</button>
+      <button id="f3BtnTabDraw" class="small" onclick="switchF3Tab('draw')">좌표로 폴리곤 그리기</button>
+    </div>
+
+    <!-- Tab 1: Selected Shape Properties -->
+    <div id="f3TabShape" style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+      <div id="f3NoShapeMsg" class="muted hidden" style="padding:12px;background:#0d1322;border:1px solid var(--border);border-radius:6px;">
+        선택된 도형이 없습니다. 캔버스에서 도형을 클릭하거나 <b>'레이어 / 셀 속성'</b> 또는 <b>'좌표로 폴리곤 그리기'</b> 탭을 사용하세요.
+      </div>
+      <div id="f3ShapeForm" style="display:flex;flex-direction:column;gap:8px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <label class="field">Layer 번호
+            <input id="f3ShLayer" type="number" value="1" />
+          </label>
+          <label class="field">Datatype (DT)
+            <input id="f3ShDt" type="number" value="0" />
+          </label>
+        </div>
+        <div style="background:#0d1322;border:1px solid var(--border);border-radius:6px;padding:8px;">
+          <b style="color:var(--accent);font-size:11.5px;">좌표 이동 / 크기 조정 (µm)</b>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;margin-top:6px;">
+            <label class="field">센터 X
+              <input id="f3ShCx" type="number" step="any" />
+            </label>
+            <label class="field">센터 Y
+              <input id="f3ShCy" type="number" step="any" />
+            </label>
+            <label class="field">폭 W
+              <input id="f3ShW" type="number" step="any" />
+            </label>
+            <label class="field">높이 H
+              <input id="f3ShH" type="number" step="any" />
+            </label>
+          </div>
+          <div class="row" style="gap:6px;margin-top:6px;align-items:center;">
+            <span class="muted">상대 이동:</span>
+            <span class="muted">ΔX</span><input id="f3ShDx" type="number" step="any" value="0" style="width:72px;" />
+            <span class="muted">ΔY</span><input id="f3ShDy" type="number" step="any" value="0" style="width:72px;" />
+            <button class="small" onclick="applyF3ShapeDelta()">Δ 이동 적용</button>
+          </div>
+        </div>
+        <label class="field">꼭짓점 좌표 직접 편집 (한 줄에 x, y µm)
+          <textarea id="f3ShVerts" rows="5" style="font-family:ui-monospace,monospace;font-size:11.5px;"></textarea>
+        </label>
+        <div class="row" style="justify-content:flex-end;gap:6px;">
+          <button onclick="closeF3PropsModal()">닫기</button>
+          <button class="primary" onclick="applyF3ShapeProps()">도형 속성 적용</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Layer / Cell Properties -->
+    <div id="f3TabLayer" class="hidden" style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+      <label class="field">대상 레이어 선택
+        <select id="f3LayerSel" onchange="onF3LayerSelectChange()"></select>
+      </label>
+      <div style="display:grid;grid-template-columns:1fr 1fr 2fr;gap:6px;">
+        <label class="field">Layer
+          <input id="f3LayNum" type="number" value="1" />
+        </label>
+        <label class="field">DT
+          <input id="f3LayDt" type="number" value="0" />
+        </label>
+        <label class="field">레이어 이름
+          <input id="f3LayName" type="text" />
+        </label>
+      </div>
+      <div style="background:#0d1322;border:1px solid var(--border);border-radius:6px;padding:8px;">
+        <b style="color:var(--accent);font-size:11.5px;">레이어 / DB 좌표 이동 (µm)</b>
+        <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;">
+          <span class="muted">ΔX</span><input id="f3LayDx" type="number" step="any" value="0" style="width:78px;" />
+          <span class="muted">ΔY</span><input id="f3LayDy" type="number" step="any" value="0" style="width:78px;" />
+          <button class="primary small" onclick="applyF3LayerProps(false)">레이어 속성·이동 적용</button>
+          <button class="small" onclick="applyF3LayerProps(true)">DB 전체 그룹 이동</button>
+        </div>
+      </div>
+      <div id="f3CellContextBox" style="background:#0d1322;border:1px solid var(--border);border-radius:6px;padding:8px;font-size:11.5px;"></div>
+    </div>
+
+    <!-- Tab 3: Draw Polygon / Rectangle by Exact Coordinates -->
+    <div id="f3TabDraw" class="hidden" style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr 2fr;gap:6px;">
+        <label class="field">대상 Layer
+          <input id="f3DrawLayer" type="number" value="1" />
+        </label>
+        <label class="field">DT
+          <input id="f3DrawDt" type="number" value="0" />
+        </label>
+        <label class="field">그리기 모드
+          <select id="f3DrawMode" onchange="onF3DrawModeChange()">
+            <option value="poly" selected>폴리곤 꼭짓점 좌표 (x, y 목록)</option>
+            <option value="rect">사각형 (X1, Y1, X2, Y2)</option>
+            <option value="rect_wh">사각형 (센터 Cx, Cy + 폭 W, 높이 H)</option>
+          </select>
+        </label>
+      </div>
+      <div id="f3DrawPolyBox">
+        <label class="field">꼭짓점 좌표 입력 (한 줄에 x, y 또는 쉼표/공백 구분 µm — 최소 3점)
+          <textarea id="f3DrawPolyCoords" rows="6" style="font-family:ui-monospace,monospace;font-size:11.5px;" placeholder="0, 0&#10;10, 0&#10;10, 5&#10;5, 5&#10;5, 10&#10;0, 10"></textarea>
+        </label>
+      </div>
+      <div id="f3DrawRectBox" class="hidden" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;">
+        <label class="field"><span id="f3DrLbl1">X1 (µm)</span><input id="f3DrV1" type="number" step="any" value="0" /></label>
+        <label class="field"><span id="f3DrLbl2">Y1 (µm)</span><input id="f3DrV2" type="number" step="any" value="0" /></label>
+        <label class="field"><span id="f3DrLbl3">X2 (µm)</span><input id="f3DrV3" type="number" step="any" value="10" /></label>
+        <label class="field"><span id="f3DrLbl4">Y2 (µm)</span><input id="f3DrV4" type="number" step="any" value="10" /></label>
+      </div>
+      <div class="row" style="justify-content:space-between;align-items:center;margin-top:4px;">
+        <span class="muted" style="font-size:11px;">존재하지 않는 Layer:DT 입력 시 새 레이어를 자동 생성합니다.</span>
+        <button class="success" onclick="createF3CoordShape()">좌표로 도형 생성</button>
       </div>
     </div>
   </div>
@@ -4853,6 +4980,11 @@ window.addEventListener("keydown", e => {
     e.preventDefault();
     return;
   }
+  if (e.key === "F3") {
+    e.preventDefault();
+    openF3PropsModal();
+    return;
+  }
   if (e.key === "Escape") {
     pendingPts = []; boxZoomStart = null; boxZoomCur = null; snapPreview = null; measDragStart = null; editDrag = null;
     drawRectStart = null; drawRectCur = null; drawPolyPts = [];
@@ -6841,8 +6973,17 @@ function serializeLayerShapesPlain(L) {
   return lines.join("\n");
 }
 
+let cellViewDirty = false;
+
 async function syncLayerToServer(L) {
   recomputeLayerStats(L);
+  // If descended inside a cell, mark cell view dirty rather than overwriting Top session_layers!
+  if (typeof cellViewStack !== "undefined" && cellViewStack.length > 0) {
+    cellViewDirty = true;
+    const btn = document.getElementById("btnSaveCellEdits");
+    if (btn) btn.textContent = "💾 셀 변경 적용 *";
+    return;
+  }
   const qs = new URLSearchParams({
     id: String(L.id),
     layer: String(L.layer),
@@ -6854,6 +6995,415 @@ async function syncLayerToServer(L) {
     headers: { "Content-Type": "text/plain" },
     body: serializeLayerShapesPlain(L)
   });
+}
+
+async function ensureOrCreateLayer(layerNum, dt, nameHint) {
+  const lnum = parseInt(layerNum, 10);
+  const ldt = parseInt(dt, 10) || 0;
+  if (!isFinite(lnum)) return null;
+  let existing = overlayLayers.find(L => Number(L.layer) === lnum && Number(L.datatype) === ldt);
+  if (existing) {
+    existing.visible = true;
+    return existing;
+  }
+  const lname = nameHint || `L${lnum}:${ldt}`;
+  if (typeof cellViewStack !== "undefined" && cellViewStack.length > 0) {
+    // Inside a descended cell: create local editable layer in current cell view
+    const curCell = cellViewStack[cellViewStack.length - 1].cellName;
+    const newL = {
+      id: -1 - overlayLayers.length,
+      name: lname,
+      source_file: curCell,
+      source_format: "gds",
+      layer: lnum,
+      datatype: ldt,
+      address_unit_um: 0.001,
+      stripe_height_um: 0,
+      num_stripes: 0,
+      origin_um: [0, 0],
+      plate_size_um: 0,
+      bbox_um: [0, 0, 0, 0],
+      pattern_area_um2: 0,
+      total_shapes: 0,
+      shapes: [],
+      depths: [],
+      color: LAYER_COLORS[overlayLayers.length % LAYER_COLORS.length],
+      pattern: "solid",
+      opacity: 0.5,
+      visible: true,
+      shiftX: 0, shiftY: 0, scaleFactor: 1.0,
+      dbGroupId: nextDbInstanceId++,
+      displaySourceFile: `[CELL] ${curCell}`
+    };
+    overlayLayers.push(newL);
+    cellViewDirty = true;
+    const btn = document.getElementById("btnSaveCellEdits");
+    if (btn) btn.textContent = "💾 셀 변경 적용 *";
+    renderLayerSidebar();
+    return newL;
+  }
+  // Top level: create on backend via /api/edit/sync-layer?id=new
+  const qs = new URLSearchParams({ id: "new", layer: String(lnum), dt: String(ldt), name: lname });
+  const resp = await fetch("/api/edit/sync-layer?" + qs.toString(), {
+    method: "POST", headers: { "Content-Type": "text/plain" }, body: ""
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data.layers || !data.layers.length) {
+    alert("새 레이어 생성 오류: " + (data.error || "failed"));
+    return null;
+  }
+  appendOverlayLayers(data.layers, false);
+  return overlayLayers[overlayLayers.length - 1];
+}
+
+async function addNewLayerQuick() {
+  const inp = prompt("추가할 새 레이어 번호를 입력하세요 (형식: Layer 또는 Layer:DT, 예: 50 또는 100:1)", "50:0");
+  if (!inp) return;
+  const parts = inp.trim().split(/[:,\s]+/).filter(Boolean);
+  const lnum = parseInt(parts[0], 10);
+  const ldt = parts.length > 1 ? (parseInt(parts[1], 10) || 0) : 0;
+  if (!isFinite(lnum)) { alert("유효한 Layer 번호를 입력하세요."); return; }
+  const L = await ensureOrCreateLayer(lnum, ldt, `L${lnum}:${ldt}`);
+  if (!L) return;
+  const idx = overlayLayers.indexOf(L);
+  syncEditActiveLayerDropdown();
+  const sel = document.getElementById("editActiveLayer");
+  if (sel && idx >= 0) sel.value = String(idx);
+  renderCanvas();
+}
+
+async function saveDescendedCellEdits() {
+  if (!cellViewStack.length) return;
+  const topCtx = cellViewStack[cellViewStack.length - 1];
+  const lines = [];
+  for (const L of overlayLayers) {
+    const lnum = Number(L.layer) || 0;
+    const ldt = Number(L.datatype) || 0;
+    for (const s of (L.shapes || [])) {
+      if (s.length < 7) continue;
+      const pts = [];
+      for (let i = 1; i + 1 < s.length; i += 2) pts.push(`${s[i].toFixed(6)},${s[i + 1].toFixed(6)}`);
+      lines.push(`${lnum}:${ldt}:${pts.join(",")}`);
+    }
+  }
+  const qs = new URLSearchParams({ file: topCtx.source_file || "", cell: topCtx.cellName });
+  const resp = await fetch("/api/cell-edit-save?" + qs.toString(), {
+    method: "POST", headers: { "Content-Type": "text/plain" }, body: lines.join("\n")
+  });
+  const data = await resp.json();
+  if (!resp.ok) { alert("셀 변경 저장 오류: " + (data.error || "failed")); return; }
+
+  // Update saved Top-level layers for this file so Top reflects all updated cell instances!
+  const rootSnap = cellViewStack[0];
+  const srcFile = data.source_file || topCtx.source_file;
+  const kept = (rootSnap.savedLayers || []).filter(L => (L.source_file || L.name) !== srcFile);
+  const refreshed = (data.layers || []).map((L, i) => {
+    const oldMatch = (rootSnap.savedLayers || []).find(o => (o.source_file || o.name) === srcFile && o.layer === L.layer && o.datatype === L.datatype);
+    L.color = oldMatch ? oldMatch.color : LAYER_COLORS[(kept.length + i) % LAYER_COLORS.length];
+    L.pattern = oldMatch ? (oldMatch.pattern || "solid") : "solid";
+    L.opacity = oldMatch ? oldMatch.opacity : 0.45;
+    L.visible = oldMatch ? oldMatch.visible : true;
+    L.shiftX = 0; L.shiftY = 0; L.scaleFactor = 1.0;
+    L.dbGroupId = oldMatch ? oldMatch.dbGroupId : (nextDbInstanceId++);
+    L.displaySourceFile = oldMatch ? oldMatch.displaySourceFile : (L.source_file || srcFile);
+    return L;
+  });
+  rootSnap.savedLayers = [...kept, ...refreshed];
+
+  if (data.hierarchy) registerCellHierarchy(data.hierarchy);
+  else if (data.cell_info) {
+    const ch = cellHierarchies.find(h => h.source_file === "CUSTOM_CELLS");
+    if (ch && ch.cells[data.cell_info.name]) {
+      ch.cells[data.cell_info.name].shapes = data.cell_info.shapes;
+      ch.cells[data.cell_info.name].bboxes = data.cell_info.bboxes || [];
+      renderCellHierarchyTree();
+    }
+  }
+  cellViewDirty = false;
+  const btn = document.getElementById("btnSaveCellEdits");
+  if (btn) btn.textContent = "💾 셀 변경 적용 ✓";
+  const stEl = document.getElementById("statusMove");
+  if (stEl) stEl.textContent = `셀 [${topCtx.cellName}] 변경사항이 Top 모든 인스턴스에 반영되었습니다.`;
+}
+
+// ==================== F3 PROPERTIES & COORDINATE POLYGON DRAW ====================
+function switchF3Tab(tab) {
+  for (const [k, bid, pid] of [
+    ["shape", "f3BtnTabShape", "f3TabShape"],
+    ["layer", "f3BtnTabLayer", "f3TabLayer"],
+    ["draw",  "f3BtnTabDraw",  "f3TabDraw"]
+  ]) {
+    const b = document.getElementById(bid), p = document.getElementById(pid);
+    if (b) b.classList.toggle("primary", k === tab);
+    if (p) p.classList.toggle("hidden", k !== tab);
+  }
+}
+
+function openF3PropsModal(preferredTab) {
+  const modal = document.getElementById("f3PropsModal");
+  if (!modal) return;
+  // Populate Tab 1 (Selected Shape)
+  const hasShape = !!(selectedShape && selectedShape.shape);
+  document.getElementById("f3NoShapeMsg")?.classList.toggle("hidden", hasShape);
+  document.getElementById("f3ShapeForm")?.classList.toggle("hidden", !hasShape);
+  if (hasShape) {
+    const L = selectedShape.layer, s = selectedShape.shape;
+    const c = getSelectedShapeCenter(s);
+    document.getElementById("f3ShLayer").value = L.layer ?? 1;
+    document.getElementById("f3ShDt").value = L.datatype ?? 0;
+    document.getElementById("f3ShCx").value = c.cx.toFixed(4);
+    document.getElementById("f3ShCy").value = c.cy.toFixed(4);
+    document.getElementById("f3ShW").value = c.w.toFixed(4);
+    document.getElementById("f3ShH").value = c.h.toFixed(4);
+    document.getElementById("f3ShDx").value = "0";
+    document.getElementById("f3ShDy").value = "0";
+    const vLines = [];
+    for (let i = 1; i + 1 < s.length; i += 2) vLines.push(`${s[i].toFixed(4)}, ${s[i + 1].toFixed(4)}`);
+    document.getElementById("f3ShVerts").value = vLines.join("\n");
+  }
+
+  // Populate Tab 2 (Layer / Cell)
+  const lsel = document.getElementById("f3LayerSel");
+  if (lsel) {
+    if (!overlayLayers.length) {
+      lsel.innerHTML = '<option value="">(열린 레이어 없음)</option>';
+    } else {
+      lsel.innerHTML = overlayLayers.map((L, i) =>
+        `<option value="${i}">[#${i + 1}] L${L.layer}:${L.datatype} — ${esc(L.displaySourceFile || L.source_file || L.name)} (${L.shapes.length}개)</option>`
+      ).join("");
+      const defIdx = (hasShape && overlayLayers.indexOf(selectedShape.layer) >= 0) ? overlayLayers.indexOf(selectedShape.layer) : 0;
+      lsel.value = String(defIdx);
+    }
+    onF3LayerSelectChange();
+  }
+  const cbox = document.getElementById("f3CellContextBox");
+  if (cbox) {
+    if (cellViewStack.length > 0) {
+      const cur = cellViewStack[cellViewStack.length - 1];
+      cbox.innerHTML = `<div><b>현재 진입 중인 셀:</b> <span style="color:#7dd3fc;font-family:monospace;">${esc(cur.cellName)}</span> (${esc(cur.source_file)})</div>
+        <div class="row" style="gap:6px;margin-top:6px;">
+          <button class="success small" onclick="saveDescendedCellEdits()">💾 셀 변경 적용</button>
+          <button class="small" onclick="closeF3PropsModal(); locateCurrentCellInTop();">📍 Top 위치 보기</button>
+          <button class="small" onclick="closeF3PropsModal(); returnToTopCell();">🏠 Top 복귀</button>
+        </div>`;
+    } else {
+      cbox.innerHTML = `<div class="muted">현재 Top 레벨 보기 중입니다. <button class="small" style="margin-left:6px;" onclick="closeF3PropsModal(); openCellDisplayModal();">셀 디스플레이 열기</button></div>`;
+    }
+  }
+
+  // Populate Tab 3 (Draw by Coordinates) default Layer:DT
+  const activeSel = document.getElementById("editActiveLayer");
+  const curL = (hasShape ? selectedShape.layer : (activeSel && activeSel.value !== "" ? overlayLayers[Number(activeSel.value)] : overlayLayers[0]));
+  if (curL) {
+    document.getElementById("f3DrawLayer").value = curL.layer ?? 1;
+    document.getElementById("f3DrawDt").value = curL.datatype ?? 0;
+  }
+  onF3DrawModeChange();
+
+  const tab = preferredTab || (hasShape ? "shape" : (overlayLayers.length ? "layer" : "draw"));
+  switchF3Tab(tab);
+  modal.classList.remove("hidden");
+}
+
+function closeF3PropsModal() {
+  document.getElementById("f3PropsModal")?.classList.add("hidden");
+}
+
+function onF3LayerSelectChange() {
+  const idx = parseInt(document.getElementById("f3LayerSel")?.value || "-1", 10);
+  const L = overlayLayers[idx];
+  if (!L) return;
+  document.getElementById("f3LayNum").value = L.layer ?? 1;
+  document.getElementById("f3LayDt").value = L.datatype ?? 0;
+  document.getElementById("f3LayName").value = L.name || "";
+  document.getElementById("f3LayDx").value = "0";
+  document.getElementById("f3LayDy").value = "0";
+}
+
+function applyF3ShapeDelta() {
+  const dx = parseFloat(document.getElementById("f3ShDx")?.value || "0") || 0;
+  const dy = parseFloat(document.getElementById("f3ShDy")?.value || "0") || 0;
+  if (dx === 0 && dy === 0) return;
+  const cxEl = document.getElementById("f3ShCx"), cyEl = document.getElementById("f3ShCy");
+  if (cxEl) cxEl.value = (parseFloat(cxEl.value || "0") + dx).toFixed(4);
+  if (cyEl) cyEl.value = (parseFloat(cyEl.value || "0") + dy).toFixed(4);
+  const ta = document.getElementById("f3ShVerts");
+  if (ta) {
+    const shifted = ta.value.split(/\r?\n/).map(ln => {
+      const p = ln.trim().split(/[,\s]+/).filter(Boolean).map(Number);
+      return (p.length >= 2 && isFinite(p[0]) && isFinite(p[1])) ? `${(p[0] + dx).toFixed(4)}, ${(p[1] + dy).toFixed(4)}` : ln;
+    }).join("\n");
+    ta.value = shifted;
+  }
+  document.getElementById("f3ShDx").value = "0";
+  document.getElementById("f3ShDy").value = "0";
+}
+
+async function applyF3ShapeProps() {
+  if (!selectedShape || !selectedShape.shape) return;
+  const oldL = selectedShape.layer;
+  const s = selectedShape.shape;
+  const newLayerNum = parseInt(document.getElementById("f3ShLayer")?.value || "1", 10);
+  const newDt = parseInt(document.getElementById("f3ShDt")?.value || "0", 10) || 0;
+
+  // Parse vertex list
+  const rawVerts = (document.getElementById("f3ShVerts")?.value || "").trim();
+  const parsedPts = [];
+  for (const ln of rawVerts.split(/\r?\n/)) {
+    const nums = ln.trim().split(/[,\s]+/).filter(Boolean).map(Number);
+    for (let i = 0; i + 1 < nums.length; i += 2) {
+      if (isFinite(nums[i]) && isFinite(nums[i + 1])) parsedPts.push([nums[i], nums[i + 1]]);
+    }
+  }
+  if (parsedPts.length < 3) { alert("최소 3개 이상의 유효한 꼭짓점 좌표가 필요합니다."); return; }
+
+  // Apply Center / Size adjustment if user changed Cx/Cy/W/H relative to parsedPts bbox
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [px, py] of parsedPts) {
+    if (px < x0) x0 = px; if (px > x1) x1 = px;
+    if (py < y0) y0 = py; if (py > y1) y1 = py;
+  }
+  const curCx = 0.5 * (x0 + x1), curCy = 0.5 * (y0 + y1);
+  const curW = Math.max(1e-9, x1 - x0), curH = Math.max(1e-9, y1 - y0);
+  const tgtCx = parseFloat(document.getElementById("f3ShCx")?.value);
+  const tgtCy = parseFloat(document.getElementById("f3ShCy")?.value);
+  const tgtW = parseFloat(document.getElementById("f3ShW")?.value);
+  const tgtH = parseFloat(document.getElementById("f3ShH")?.value);
+  const sx = (isFinite(tgtW) && tgtW > 1e-6 && Math.abs(tgtW - curW) > 1e-4) ? (tgtW / curW) : 1.0;
+  const sy = (isFinite(tgtH) && tgtH > 1e-6 && Math.abs(tgtH - curH) > 1e-4) ? (tgtH / curH) : 1.0;
+  const offX = (isFinite(tgtCx) && Math.abs(tgtCx - curCx) > 1e-4) ? (tgtCx - curCx) : 0.0;
+  const offY = (isFinite(tgtCy) && Math.abs(tgtCy - curCy) > 1e-4) ? (tgtCy - curCy) : 0.0;
+
+  pushLayerUndo();
+  const updated = [s[0] ?? 3];
+  for (const [px, py] of parsedPts) {
+    updated.push(curCx + (px - curCx) * sx + offX, curCy + (py - curCy) * sy + offY);
+  }
+  const sIdx = oldL.shapes.indexOf(s);
+  if (sIdx >= 0) oldL.shapes[sIdx] = updated;
+  selectedShape.shape = updated;
+
+  // Move to new Layer:DT if changed
+  if (isFinite(newLayerNum) && (Number(oldL.layer) !== newLayerNum || Number(oldL.datatype) !== newDt)) {
+    const dstL = await ensureOrCreateLayer(newLayerNum, newDt, `L${newLayerNum}:${newDt}`);
+    if (dstL && dstL !== oldL && sIdx >= 0) {
+      oldL.shapes.splice(sIdx, 1);
+      dstL.shapes.push(updated);
+      selectedShape.layer = dstL;
+      await syncLayerToServer(oldL);
+      await syncLayerToServer(dstL);
+    } else {
+      await syncLayerToServer(oldL);
+    }
+  } else {
+    await syncLayerToServer(oldL);
+  }
+  renderInspectHud();
+  renderLayerSidebar();
+  recalcDensity();
+  renderCanvas();
+  closeF3PropsModal();
+}
+
+async function applyF3LayerProps(moveWholeDb) {
+  const idx = parseInt(document.getElementById("f3LayerSel")?.value || "-1", 10);
+  const L = overlayLayers[idx];
+  if (!L) { alert("대상 레이어가 없습니다."); return; }
+  const dx = parseFloat(document.getElementById("f3LayDx")?.value || "0") || 0;
+  const dy = parseFloat(document.getElementById("f3LayDy")?.value || "0") || 0;
+
+  if (moveWholeDb) {
+    if (dx !== 0 || dy !== 0) applyGroupDelta(getGroupKey(L), dx, dy);
+    closeF3PropsModal();
+    return;
+  }
+
+  const newNum = parseInt(document.getElementById("f3LayNum")?.value || String(L.layer), 10);
+  const newDt = parseInt(document.getElementById("f3LayDt")?.value || String(L.datatype), 10) || 0;
+  const newName = (document.getElementById("f3LayName")?.value || L.name || "").trim();
+  pushLayerUndo();
+  if (isFinite(newNum)) L.layer = newNum;
+  L.datatype = newDt;
+  if (newName) L.name = newName;
+  if (dx !== 0 || dy !== 0) {
+    for (const s of (L.shapes || [])) {
+      for (let i = 1; i + 1 < s.length; i += 2) { s[i] += dx; s[i + 1] += dy; }
+    }
+  }
+  await syncLayerToServer(L);
+  renderLayerSidebar();
+  recalcDensity();
+  renderCanvas();
+  closeF3PropsModal();
+}
+
+function onF3DrawModeChange() {
+  const mode = document.getElementById("f3DrawMode")?.value || "poly";
+  document.getElementById("f3DrawPolyBox")?.classList.toggle("hidden", mode !== "poly");
+  document.getElementById("f3DrawRectBox")?.classList.toggle("hidden", mode === "poly");
+  if (mode === "rect_wh") {
+    document.getElementById("f3DrLbl1").textContent = "센터 Cx (µm)";
+    document.getElementById("f3DrLbl2").textContent = "센터 Cy (µm)";
+    document.getElementById("f3DrLbl3").textContent = "폭 W (µm)";
+    document.getElementById("f3DrLbl4").textContent = "높이 H (µm)";
+  } else {
+    document.getElementById("f3DrLbl1").textContent = "X1 (µm)";
+    document.getElementById("f3DrLbl2").textContent = "Y1 (µm)";
+    document.getElementById("f3DrLbl3").textContent = "X2 (µm)";
+    document.getElementById("f3DrLbl4").textContent = "Y2 (µm)";
+  }
+}
+
+async function createF3CoordShape() {
+  const lnum = parseInt(document.getElementById("f3DrawLayer")?.value || "1", 10);
+  const ldt = parseInt(document.getElementById("f3DrawDt")?.value || "0", 10) || 0;
+  const mode = document.getElementById("f3DrawMode")?.value || "poly";
+  let pts = [];
+  if (mode === "poly") {
+    const raw = (document.getElementById("f3DrawPolyCoords")?.value || "").trim();
+    const nums = raw.split(/[\s,;]+/).filter(Boolean).map(Number);
+    for (let i = 0; i + 1 < nums.length; i += 2) {
+      if (isFinite(nums[i]) && isFinite(nums[i + 1])) pts.push({ x: nums[i], y: nums[i + 1] });
+    }
+    if (pts.length < 3) { alert("폴리곤을 그리려면 최소 3개 이상의 (x, y) 좌표가 필요합니다."); return; }
+  } else if (mode === "rect") {
+    const x1 = parseFloat(document.getElementById("f3DrV1")?.value || "0");
+    const y1 = parseFloat(document.getElementById("f3DrV2")?.value || "0");
+    const x2 = parseFloat(document.getElementById("f3DrV3")?.value || "10");
+    const y2 = parseFloat(document.getElementById("f3DrV4")?.value || "10");
+    if (![x1, y1, x2, y2].every(isFinite) || Math.abs(x2 - x1) < 1e-9 || Math.abs(y2 - y1) < 1e-9) {
+      alert("유효한 사각형 좌표를 입력하세요."); return;
+    }
+    pts = [{ x: Math.min(x1, x2), y: Math.min(y1, y2) }, { x: Math.max(x1, x2), y: Math.min(y1, y2) },
+           { x: Math.max(x1, x2), y: Math.max(y1, y2) }, { x: Math.min(x1, x2), y: Math.max(y1, y2) }];
+  } else {
+    const cx = parseFloat(document.getElementById("f3DrV1")?.value || "0");
+    const cy = parseFloat(document.getElementById("f3DrV2")?.value || "0");
+    const w = parseFloat(document.getElementById("f3DrV3")?.value || "10");
+    const h = parseFloat(document.getElementById("f3DrV4")?.value || "10");
+    if (![cx, cy, w, h].every(isFinite) || w <= 0 || h <= 0) {
+      alert("유효한 센터 좌표와 양수 폭/높이를 입력하세요."); return;
+    }
+    pts = [{ x: cx - w * 0.5, y: cy - h * 0.5 }, { x: cx + w * 0.5, y: cy - h * 0.5 },
+           { x: cx + w * 0.5, y: cy + h * 0.5 }, { x: cx - w * 0.5, y: cy + h * 0.5 }];
+  }
+
+  const target = await ensureOrCreateLayer(lnum, ldt, `L${lnum}:${ldt}`);
+  if (!target) return;
+  const flat = [3];
+  for (const p of pts) flat.push(p.x, p.y);
+  pushLayerUndo();
+  target.shapes.push(flat);
+  selectedShape = { layer: target, shape: flat };
+  await syncLayerToServer(target);
+  renderInspectHud();
+  renderLayerSidebar();
+  recalcDensity();
+  closeF3PropsModal();
+  // Center camera on newly created shape
+  const c = getSelectedShapeCenter(flat);
+  cam.x = c.cx; cam.y = c.cy;
+  renderCanvas();
 }
 
 function snapshotLayersState() {

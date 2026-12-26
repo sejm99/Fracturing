@@ -1859,6 +1859,142 @@ int GuiServer::run(const GuiServerOptions& opts) {
                     send_response(client, 404, "Not Found", "application/json",
                                   "{\"error\":\"Cell not found in loaded GDS libraries: " + json_escape(cname) + "\"}");
                 }
+            } else if (req.method == "POST" && req.path == "/api/cell-edit-save") {
+                // Save edited polygons of a descended cell back into session_gds_libs or session_custom_cells
+                // Body format: one polygon per line: layer:dt:x1,y1,x2,y2,...
+                std::string fname = get_query_param(req.query, "file");
+                std::string cname = get_query_param(req.query, "cell");
+                if (cname.empty()) throw std::runtime_error("Missing cell name");
+
+                std::vector<Polygon> new_polys;
+                std::istringstream bss(req.body);
+                std::string line;
+                while (std::getline(bss, line)) {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (line.empty()) continue;
+                    auto c1 = line.find(':');
+                    if (c1 == std::string::npos) continue;
+                    auto c2 = line.find(':', c1 + 1);
+                    if (c2 == std::string::npos) continue;
+                    int16_t lay = static_cast<int16_t>(std::stoi(line.substr(0, c1)));
+                    int16_t dt = static_cast<int16_t>(std::stoi(line.substr(c1 + 1, c2 - c1 - 1)));
+                    std::istringstream lss(line.substr(c2 + 1));
+                    std::string tok;
+                    std::vector<double> vals;
+                    while (std::getline(lss, tok, ',')) {
+                        if (!tok.empty()) vals.push_back(std::stod(tok));
+                    }
+                    if (vals.size() >= 6) {
+                        Polygon p;
+                        p.layer = lay; p.datatype = dt; p.hierarchy_depth = 0;
+                        for (size_t i = 0; i + 1 < vals.size(); i += 2) {
+                            p.vertices.push_back({vals[i], vals[i + 1]});
+                        }
+                        p.normalize();
+                        if (p.vertices.size() >= 3) new_polys.push_back(std::move(p));
+                    }
+                }
+
+                // 1. Try updating inside cached GdsLibrary
+                auto lit = session_gds_libs.find(fname);
+                std::string matched_key = fname;
+                if (lit == session_gds_libs.end()) {
+                    for (auto& kv : session_gds_libs) {
+                        if (kv.second.find_structure(cname)) {
+                            lit = session_gds_libs.find(kv.first);
+                            matched_key = kv.first;
+                            break;
+                        }
+                    }
+                }
+                bool handled_cell_save = false;
+                if (lit != session_gds_libs.end()) {
+                    GdsLibrary& lib = lit->second;
+                    GdsStructure* st_mut = nullptr;
+                    for (auto& s : lib.structures) {
+                        if (s.name == cname) { st_mut = &s; break; }
+                    }
+                    if (st_mut) {
+                        double dbu_um = lib.dbu_in_meters > 0.0 ? lib.dbu_in_meters * 1e6 : 0.001;
+                        double inv_dbu = 1.0 / dbu_um;
+                        st_mut->boundaries.clear();
+                        st_mut->boxes.clear();
+                        st_mut->paths.clear();
+                        for (const auto& p : new_polys) {
+                            GdsBoundary bnd;
+                            bnd.layer = p.layer;
+                            bnd.datatype = p.datatype;
+                            for (const auto& v : p.vertices) {
+                                bnd.points.push_back({static_cast<int32_t>(std::llround(v.x * inv_dbu)),
+                                                      static_cast<int32_t>(std::llround(v.y * inv_dbu))});
+                            }
+                            if (!bnd.points.empty()) bnd.points.push_back(bnd.points.front());
+                            st_mut->boundaries.push_back(std::move(bnd));
+                        }
+                        std::string hier_json = build_gds_hierarchy_json(lib, matched_key, dbu_um);
+                        FlattenOptions fo;
+                        fo.coordinate_scale = dbu_um;
+                        auto flat_polys = GdsFlattener::flatten(lib, fo);
+                        auto added = append_polygons_by_layer(session_layers, flat_polys, matched_key, "gds", dbu_um);
+                        std::string payload = session_layers_to_json(added);
+                        if (!payload.empty() && payload.back() == '}') {
+                            payload.pop_back();
+                            payload += ",\"source_file\":\"" + json_escape(matched_key) + "\",\"hierarchy\":" + hier_json + "}";
+                        }
+                        send_response(client, 200, "OK", "application/json", payload);
+                        handled_cell_save = true;
+                    }
+                }
+
+                // 2. Try updating inside session_custom_cells
+                if (!handled_cell_save) {
+                    bool found_custom = false;
+                    for (auto& cc : session_custom_cells) {
+                        if (cc.name == cname) {
+                            cc.polygons = new_polys;
+                            found_custom = true;
+                            break;
+                        }
+                    }
+                    if (found_custom) {
+                        std::vector<Polygon> placed;
+                        BBox2D lbb;
+                        for (const auto& p : new_polys) lbb.expand(p.bbox());
+                        std::ostringstream bbox_json;
+                        bbox_json << "[";
+                        bool fb = true;
+                        size_t inst_cnt = 0;
+                        for (const auto& sr : session_custom_srefs) {
+                            if (sr.child_name != cname) continue;
+                            ++inst_cnt;
+                            if (lbb.valid()) {
+                                if (!fb) bbox_json << ",";
+                                fb = false;
+                                bbox_json << "[" << (lbb.min_x + sr.x_um) << "," << (lbb.min_y + sr.y_um) << ","
+                                          << (lbb.max_x + sr.x_um) << "," << (lbb.max_y + sr.y_um) << ",1]";
+                            }
+                            for (auto p : new_polys) {
+                                p.hierarchy_depth = 1;
+                                for (auto& v : p.vertices) { v.x += sr.x_um; v.y += sr.y_um; }
+                                placed.push_back(std::move(p));
+                            }
+                        }
+                        bbox_json << "]";
+                        auto added = append_polygons_by_layer(session_layers, placed, "CUSTOM_CELLS", "gds", 0.001);
+                        std::string payload = session_layers_to_json(added);
+                        if (!payload.empty() && payload.back() == '}') {
+                            payload.pop_back();
+                            payload += ",\"source_file\":\"CUSTOM_CELLS\",\"cell_info\":{\"name\":\"" + json_escape(cname) +
+                                       "\",\"shapes\":" + std::to_string(new_polys.size()) +
+                                       ",\"instances\":" + std::to_string(inst_cnt) +
+                                       ",\"bboxes\":" + bbox_json.str() + "}}";
+                        }
+                        send_response(client, 200, "OK", "application/json", payload);
+                    } else {
+                        send_response(client, 404, "Not Found", "application/json",
+                                      "{\"error\":\"Editable cell not found: " + json_escape(cname) + "\"}");
+                    }
+                }
             } else if (req.method == "POST" && req.path == "/api/edit/add-cell") {
                 // Create a custom Cell from local polygons (body: one polygon per line x1,y1,x2,y2,...)
                 // and place cols x rows instances at (x, y) with pitch (px, py)
